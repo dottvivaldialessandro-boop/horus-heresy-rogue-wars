@@ -6,7 +6,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 // ============================================================================
 const SUPABASE_URL = (() => {
   try {
-    return import.meta.env.VITE_SUPABASE_URL || '';
+    return String(import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
   } catch {
     return '';
   }
@@ -14,7 +14,7 @@ const SUPABASE_URL = (() => {
 
 const SUPABASE_ANON_KEY = (() => {
   try {
-    return import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+    return String(import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
   } catch {
     return '';
   }
@@ -34,12 +34,17 @@ function getStoredAuth() {
 
 function getAuthHeaders(extra = {}) {
   const auth = getStoredAuth();
-  const token = auth?.access_token || SUPABASE_ANON_KEY;
-  return {
+  const headers = {
     apikey: SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${token}`,
     ...extra
   };
+  // Invia Authorization Bearer solo se presente un JWT (compatibile anche con chiavi sb_publishable_...)
+  if (auth?.access_token) {
+    headers.Authorization = `Bearer ${auth.access_token}`;
+  } else if (SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.startsWith('sb_')) {
+    headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+  }
+  return headers;
 }
 
 async function sbRestGet(table, query = 'select=*') {
@@ -90,20 +95,109 @@ async function getCurrentUserProfile() {
 
 async function signInWithEmail(email, password) {
   if (!isSupabaseConfigured) throw new Error('Supabase non configurato.');
+  const cleanEmail = String(email || '').trim().toLowerCase();
   const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: {
       apikey: SUPABASE_ANON_KEY,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({ email, password })
+    body: JSON.stringify({ email: cleanEmail, password })
   });
-  const payload = await res.json();
+  const rawText = await res.text();
+  let payload = {};
+  try {
+    payload = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    payload = { message: rawText };
+  }
   if (!res.ok) {
-    throw new Error(payload?.error_description || payload?.msg || 'Credenziali non valide.');
+    const code = payload?.error_code || payload?.code || '';
+    const detail =
+      payload?.error_description ||
+      payload?.msg ||
+      payload?.message ||
+      payload?.error ||
+      'Risposta vuota da Supabase';
+    const hint = payload?.hint ? ` (${payload.hint})` : '';
+
+    if (code === 'email_not_confirmed' || String(detail).toLowerCase().includes('email not confirmed')) {
+      throw new Error("Email non confermata su Supabase: ricrea l'utente spuntando Auto Confirm User.");
+    }
+    if (res.status === 401 && String(detail).toLowerCase().includes('api key')) {
+      throw new Error(`Chiave Supabase non valida [HTTP 401]: ${detail}${hint}`);
+    }
+    if (res.status === 404) {
+      throw new Error(`URL Supabase non trovato [HTTP 404]. Verifica VITE_SUPABASE_URL su Vercel (${SUPABASE_URL}).`);
+    }
+    throw new Error(`[HTTP ${res.status}${code ? ` · ${code}` : ''}] ${detail}${hint}`);
+  }
+  if (!payload?.access_token) {
+    throw new Error('Risposta inattesa da Supabase: token di sessione assente.');
   }
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(payload));
   return getCurrentUserProfile();
+}
+
+async function signUpWithEmail(email, password, displayName = '') {
+  if (!isSupabaseConfigured) throw new Error('Supabase non configurato.');
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(displayName || '').trim() || cleanEmail.split('@')[0];
+
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      email: cleanEmail,
+      password,
+      data: { display_name: cleanName }
+    })
+  });
+
+  const rawText = await res.text();
+  let payload = {};
+  try {
+    payload = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    payload = { message: rawText };
+  }
+
+  if (!res.ok) {
+    const detail =
+      payload?.error_description ||
+      payload?.msg ||
+      payload?.message ||
+      payload?.error ||
+      'Errore durante la registrazione.';
+    throw new Error(`[HTTP ${res.status}] ${detail}`);
+  }
+
+  // Se Supabase restituisce subito il token (conferma email disattivata), effettua login immediato
+  if (payload?.access_token) {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(payload));
+    const userId = payload?.user?.id;
+    if (userId) {
+      try {
+        await sbRestUpsert('profiles', [
+          {
+            id: userId,
+            email: cleanEmail,
+            display_name: cleanName,
+            role: 'player'
+          }
+        ]);
+      } catch {
+        // Ignora se la policy RLS richiede un inserimento manuale del profilo
+      }
+    }
+    const profile = await getCurrentUserProfile();
+    return { needsEmailConfirmation: false, profile };
+  }
+
+  return { needsEmailConfirmation: true, profile: null };
 }
 
 async function signOutUser() {
@@ -3521,24 +3615,45 @@ function ModalWrapper({ title, onClose, children, wide = false }) {
 }
 
 function LoginModal({ data, onClose, onLogin }) {
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
   // Fallback locale se Supabase non configurato
   const [selectedRole, setSelectedRole] = useState('player');
   const [dynastyId, setDynastyId] = useState(data.dynasties[0]?.id || '');
 
-  const handleSupabaseLogin = async (e) => {
+  const handleSupabaseSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    setSuccessMsg('');
     setLoading(true);
     try {
-      const profile = await signInWithEmail(email.trim(), password);
-      if (profile) onLogin(profile);
+      if (authMode === 'login') {
+        const profile = await signInWithEmail(email.trim(), password);
+        if (profile) onLogin(profile);
+      } else {
+        if (password.length < 6) {
+          throw new Error('La password deve avere almeno 6 caratteri.');
+        }
+        const result = await signUpWithEmail(email.trim(), password, displayName.trim());
+        if (result.needsEmailConfirmation) {
+          setSuccessMsg(
+            'Registrazione inviata! Controlla la tua email per confermare l’account e poi effettua il login.'
+          );
+          setAuthMode('login');
+        } else if (result.profile) {
+          onLogin(result.profile);
+        }
+      }
     } catch (err) {
-      setErrorMsg(err?.message || 'Credenziali non valide.');
+      setErrorMsg(
+        err?.message || (authMode === 'login' ? 'Credenziali non valide.' : 'Errore durante la registrazione.')
+      );
     } finally {
       setLoading(false);
     }
@@ -3560,14 +3675,77 @@ function LoginModal({ data, onClose, onLogin }) {
 
   if (isSupabaseConfigured) {
     return (
-      <ModalWrapper title="Accesso Archivio Tattico (Giocatori & Admin)" onClose={onClose}>
-        <form onSubmit={handleSupabaseLogin} className="space-y-4 text-xs">
+      <ModalWrapper
+        title={
+          authMode === 'login'
+            ? 'Accesso Archivio Tattico (Giocatori & Admin)'
+            : 'Registrazione Nuovo Giocatore'
+        }
+        onClose={onClose}
+      >
+        <form onSubmit={handleSupabaseSubmit} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-1.5 bg-[#0F1115] p-1 rounded border border-[#C5A059]/25">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setErrorMsg('');
+                setSuccessMsg('');
+              }}
+              className={`py-1.5 rounded font-semibold transition-colors ${
+                authMode === 'login'
+                  ? 'bg-[#C5A059] text-[#0F1115]'
+                  : 'text-[#9CA3AF] hover:text-[#E6E0D4]'
+              }`}
+            >
+              Accedi
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('register');
+                setErrorMsg('');
+                setSuccessMsg('');
+              }}
+              className={`py-1.5 rounded font-semibold transition-colors ${
+                authMode === 'register'
+                  ? 'bg-[#C5A059] text-[#0F1115]'
+                  : 'text-[#9CA3AF] hover:text-[#E6E0D4]'
+              }`}
+            >
+              Registrati
+            </button>
+          </div>
+
           <p className="text-[#9CA3AF]">
-            Inserisci le credenziali assegnate dal GM per modificare la tua Dinastia, registrare battaglie e inviare dispacci Vox.
+            {authMode === 'login'
+              ? 'Inserisci le tue credenziali per modificare la tua Dinastia, registrare battaglie e inviare dispacci Vox.'
+              : 'Crea un account giocatore per iscrivere la tua Dinastia alla campagna.'}
           </p>
+
           {errorMsg && (
             <div className="p-2.5 rounded bg-red-950/60 border border-red-700/50 text-red-200">{errorMsg}</div>
           )}
+          {successMsg && (
+            <div className="p-2.5 rounded bg-emerald-950/60 border border-emerald-700/50 text-emerald-200">
+              {successMsg}
+            </div>
+          )}
+
+          {authMode === 'register' && (
+            <div>
+              <label className="block text-[#C5A059] mb-1">Nome Giocatore / Comandante</label>
+              <input
+                type="text"
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="es. Alexander von Waldenstein"
+                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
+              />
+            </div>
+          )}
+
           <div>
             <label className="block text-[#C5A059] mb-1">Email</label>
             <input
@@ -3584,6 +3762,7 @@ function LoginModal({ data, onClose, onLogin }) {
             <input
               type="password"
               required
+              minLength={authMode === 'register' ? 6 : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
@@ -3595,7 +3774,7 @@ function LoginModal({ data, onClose, onLogin }) {
             className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-50 text-[#0F1115] font-semibold flex items-center justify-center gap-2"
           >
             {loading && <Loader2 className="w-4 h-4" />}
-            Accedi al Portale
+            {authMode === 'login' ? 'Accedi al Portale' : 'Crea Account Giocatore'}
           </button>
         </form>
       </ModalWrapper>
@@ -4684,5 +4863,7 @@ function AddNodeModal({ data, onClose, onAdd }) {
         </button>
       </form>
     </ModalWrapper>
+  );
+}
   );
 }
