@@ -4865,5 +4865,3 @@ function AddNodeModal({ data, onClose, onAdd }) {
     </ModalWrapper>
   );
 }
-  );
-}
