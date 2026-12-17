@@ -173,21 +173,22 @@ const Trash2 = (p) => (
 // ============================================================================
 const SCHEMA_VERSION = 4;
 const STORAGE_KEY = 'hh_rogue_wars_state_v4';
+const SNAPSHOTS_KEY = 'hh_rogue_wars_snapshots_v1';
 
 const CHARACTER_STATUSES = ['Attivo', 'In sospensione', 'Deceduto'];
 
 const SUBFACTION_CATEGORIES = [
-  "Legiones Astartes — I Dark Angels",
+  'Legiones Astartes — I Dark Angels',
   "Legiones Astartes — III Emperor's Children",
-  "Legiones Astartes — IV Iron Warriors",
-  "Legiones Astartes — V White Scars",
-  "Legiones Astartes — VI Space Wolves",
-  "Legiones Astartes — VII Imperial Fists",
-  "Legiones Astartes — VIII Night Lords",
-  "Legiones Astartes — IX Blood Angels",
-  "Legiones Astartes — X Iron Hands",
-  "Legiones Astartes — XII World Eaters",
-  "Legiones Astartes — XIII Ultramarines",
+  'Legiones Astartes — IV Iron Warriors',
+  'Legiones Astartes — V White Scars',
+  'Legiones Astartes — VI Space Wolves',
+  'Legiones Astartes — VII Imperial Fists',
+  'Legiones Astartes — VIII Night Lords',
+  'Legiones Astartes — IX Blood Angels',
+  'Legiones Astartes — X Iron Hands',
+  'Legiones Astartes — XII World Eaters',
+  'Legiones Astartes — XIII Ultramarines',
   'Legiones Astartes — XIV Death Guard / Dusk Raiders',
   'Legiones Astartes — XV Thousand Sons',
   'Legiones Astartes — XVI Sons of Horus / Luna Wolves',
@@ -205,56 +206,21 @@ const SUBFACTION_CATEGORIES = [
   'Altro / Forza Domestica'
 ];
 
-// Prompt standard da far copiare al giocatore nella propria IA
-const FACTION_IMPORT_PROMPT = `Agisci come un Archivista Imperiale e Remembrancer dell'Era dell'Eresia di Horus (31° Millennio).
-Rielabora il testo di background della mia dinastia di Rogue Trader qui sotto e restituiscilo ESATTAMENTE in questo formato strutturato (senza testo aggiuntivo prima o dopo):
-
-[DINASTIA]
-Nome: ...
-Primus: ...
-Affiliazione: Lealista | Traditore | Neutrale
-Origine: ...
-Ammiraglia: ...
-Motto: ...
-Punto di partenza: ...
-
-[SOTTOFAZIONI]
-- Nome formazione | Categoria (es. Legiones Astartes — XIV Death Guard / Dusk Raiders, Solar Auxilia, Questoris Familia / Imperial Knights, Legiones Astartes — XVI Sons of Horus / Luna Wolves, Altro / Forza Domestica)
-
-[PERSONAGGI]
-- Nome completo | Ruolo / Titolo | Attivo | In sospensione | Deceduto
-
-[UNITA]
-- Nome unità / compagnia | Ruolo / Descrizione breve | Attivo | In sospensione | Deceduto
-
-[WIKI]
-# I. Origini e Dottrina
-## Sottoparagrafo
-Testo in stile enciclopedico Lexicanum / Horus Heresy Black Books...
-
-# II. Forze e Flotta
-| Vascello / Unità | Classe / Ruolo | Note |
-| --- | --- | --- |
-| Nome | Classe | Descrizione |
-
-Ecco il mio testo di partenza:
-[INCOLLA QUI IL TUO TESTO]`;
-
 const EMBLEM_LIBRARY = [
   { id: 'rogue_trader', label: 'Astrolabio Rogue Trader', defaultColor: '#C5A059', keywords: ['rogue', 'casa', 'dinastia', 'domestica', 'gefolgschaft'] },
   { id: 'dusk_raiders', label: 'XIV — Dusk Raiders (Guanto/Teschio)', defaultColor: '#9CA3AF', keywords: ['dusk', 'death guard', 'xiv'] },
   { id: 'luna_wolves', label: 'XVI — Luna Wolves (Lupo e Falce Lunare)', defaultColor: '#E5E7EB', keywords: ['luna', 'wolves', 'xvi'] },
   { id: 'sons_of_horus', label: 'XVI — Sons of Horus (Occhio di Horus)', defaultColor: '#3B7A6C', keywords: ['sons of horus', 'horus'] },
   { id: 'alpha_legion', label: 'XX — Alpha Legion (Idra / Catena)', defaultColor: '#2E8B99', keywords: ['alpha', 'xx', 'harrowing'] },
-  { id: 'dark_angels', label: 'I — Dark Angels (Spada Alata)', defaultColor: '#991B1B', keywords: ['dark angels'] },
+  { id: 'dark_angels', label: 'I — Dark Angels (Spada Alata)', defaultColor: '#991B1B', keywords: ['dark angels', 'i '] },
   { id: 'emperors_children', label: "III — Emperor's Children (Ala Palatina)", defaultColor: '#9333EA', keywords: ['emperor', 'children', 'iii'] },
   { id: 'iron_warriors', label: 'IV — Iron Warriors (Maschera di Ferro)', defaultColor: '#94A3B8', keywords: ['iron warriors', 'iv'] },
-  { id: 'white_scars', label: 'V — White Scars (Folgore)', defaultColor: '#DC2626', keywords: ['white scars'] },
-  { id: 'space_wolves', label: 'VI — Space Wolves (Lupo di Fenris)', defaultColor: '#64748B', keywords: ['space wolves'] },
+  { id: 'white_scars', label: 'V — White Scars (Folgore)', defaultColor: '#DC2626', keywords: ['white scars', 'v '] },
+  { id: 'space_wolves', label: 'VI — Space Wolves (Lupo di Fenris)', defaultColor: '#64748B', keywords: ['space wolves', 'vi '] },
   { id: 'imperial_fists', label: 'VII — Imperial Fists (Pugno Corazzato)', defaultColor: '#EAB308', keywords: ['imperial fists', 'vii'] },
   { id: 'night_lords', label: 'VIII — Night Lords (Teschio Alato)', defaultColor: '#3B82F6', keywords: ['night lords', 'viii'] },
   { id: 'blood_angels', label: 'IX — Blood Angels (Goccia Alata)', defaultColor: '#B91C1C', keywords: ['blood angels', 'ix'] },
-  { id: 'iron_hands', label: 'X — Iron Hands (Mano di Ferro)', defaultColor: '#CBD5E1', keywords: ['iron hands'] },
+  { id: 'iron_hands', label: 'X — Iron Hands (Mano di Ferro)', defaultColor: '#CBD5E1', keywords: ['iron hands', 'x '] },
   { id: 'world_eaters', label: 'XII — World Eaters (Mondo tra Fauci)', defaultColor: '#2563EB', keywords: ['world eaters', 'xii'] },
   { id: 'ultramarines', label: 'XIII — Ultramarines (Ultima)', defaultColor: '#1D4ED8', keywords: ['ultramarines', 'xiii'] },
   { id: 'thousand_sons', label: 'XV — Thousand Sons (Stella Esoterica)', defaultColor: '#B91C1C', keywords: ['thousand sons', 'xv'] },
@@ -573,7 +539,7 @@ const CLEAN_CAMPAIGN_DATA = {
 };
 
 // ============================================================================
-// DATI DEMO PRECARICATI (CASA WALDENSTEIN + CORONID PROHIBITION ZONE)
+// DATI INIZIALI DI RIFERIMENTO (SOLO PER MIGRAZIONE RETROCOMPATIBILE)
 // ============================================================================
 const DEMO_INITIAL_DATA = {
   schemaVersion: SCHEMA_VERSION,
@@ -705,7 +671,9 @@ const DEMO_INITIAL_DATA = {
       status: 'Attivo',
       imageUrl: '',
       bio: 'Veterano terrano di origine albionica, eletto comandante militare della forza riunita a Saxum Iuramenti dopo il ripudio di Mortarion.',
-      honors: [{ id: 'h-edr-1', type: 'Onorificenza', title: 'Giuramento di Saxum Iuramenti', date: '006.M31' }],
+      honors: [
+        { id: 'h-edr-1', type: 'Onorificenza', title: 'Giuramento di Saxum Iuramenti', date: '006.M31' }
+      ],
       evolution:
         "Pilastro tattico della spedizione, Edran Veyr ha guidato i Dusk Raiders nella difesa dell'Osservatorio Cristallino di Vespera Tertia, guadagnando la piena fiducia della corte Waldenstein."
     },
@@ -719,9 +687,11 @@ const DEMO_INITIAL_DATA = {
       status: 'Attivo',
       imageUrl: '',
       bio: "Comandante del battaglione terrano che ha cancellato l'Occhio di Horus dalle proprie corazze per ripristinare il bianco e la mezzaluna dei Luna Wolves.",
-      honors: [{ id: 'h-tib-1', type: 'Rivalità', title: 'Giurato Nemico degli Incursori di Jhuttlander', date: '014.M31' }],
+      honors: [
+        { id: 'h-tib-1', type: 'Rivalità', title: 'Giurato Nemico degli Incursori di Jhuttlander', date: '014.M31' }
+      ],
       evolution:
-        "Impegnato costantemente a dimostrare la fedeltà dei propri guerrieri davanti a un Imperium diffidente, Acastor conduce gli assalti più rischiosi della flotta."
+        'Impegnato costantemente a dimostrare la fedeltà dei propri guerrieri davanti a un Imperium diffidente, Acastor conduce gli assalti più rischiosi della flotta.'
     },
     {
       id: 'unit-31-compagnia',
@@ -732,8 +702,10 @@ const DEMO_INITIAL_DATA = {
       role: 'Fanteria di Linea Astartes (300 effettivi)',
       status: 'Attivo',
       imageUrl: '',
-      bio: "Principale formazione di linea dei Dusk Raiders di Agathon, guidata dal Centurione Hadran Morn. Specializzata in difesa ostinata e avanzata sotto fuoco pesante.",
-      honors: [{ id: 'h-u31-1', type: 'Onorificenza', title: "Difensori dell'Osservatorio di Vespera", date: '014.M31' }],
+      bio: 'Principale formazione di linea dei Dusk Raiders di Agathon, guidata dal Centurione Hadran Morn. Specializzata in difesa ostinata e avanzata sotto fuoco pesante.',
+      honors: [
+        { id: 'h-u31-1', type: 'Onorificenza', title: "Difensori dell'Osservatorio di Vespera", date: '014.M31' }
+      ],
       evolution: ''
     },
     {
@@ -847,7 +819,7 @@ const DEMO_INITIAL_DATA = {
       dynastyId: 'waldenstein',
       channel: 'Proclama Dinastico',
       title: 'Editto di Transito — Orbita di Vespera Tertia',
-      body: "A tutti i comandanti fedeli al Trono nel Coronid Reach: la Casa Waldenstein garantisce asilo logistico e riparazioni presso Saxum Iuramenti e Vespera Tertia a ogni formazione lealista provvista di ruolini verificabili. Qualsiasi vascello battente insegne del Traditore sarà trattato come ostile."
+      body: 'A tutti i comandanti fedeli al Trono nel Coronid Reach: la Casa Waldenstein garantisce asilo logistico e riparazioni presso Saxum Iuramenti e Vespera Tertia a ogni formazione lealista provvista di ruolini verificabili. Qualsiasi vascello battente insegne del Traditore sarà trattato come ostile.'
     },
     {
       id: 'vox-02',
@@ -862,9 +834,9 @@ const DEMO_INITIAL_DATA = {
 };
 
 function migrateCampaignData(saved) {
-  if (!saved || typeof saved !== 'object') return DEMO_INITIAL_DATA;
+  if (!saved || typeof saved !== 'object') return CLEAN_CAMPAIGN_DATA;
   return {
-    ...DEMO_INITIAL_DATA,
+    ...CLEAN_CAMPAIGN_DATA,
     ...saved,
     schemaVersion: SCHEMA_VERSION,
     mapTier: saved.mapTier || 1,
@@ -901,7 +873,7 @@ function migrateCampaignData(saved) {
 }
 
 // ============================================================================
-// MOTORE IA ARCHIVISTA & PARSER WIKI (SOTTOPARAGRAFI, TABELLE FLOTTE, ENTITÀ)
+// UTILITY MAPPA & ESTRAZIONE LUOGHI
 // ============================================================================
 function extractLocationsFromWikiText(text = '') {
   if (!text || text.trim().length < 20) return [];
@@ -945,332 +917,8 @@ function findNearestNodeIds(x, y, existingNodes, count = 2) {
     .map((n) => n.id);
 }
 
-// Suddivide il testo grezzo in sezioni romane preservando ## / ###
-function buildWikiSectionsFromText(rawText = '') {
-  const clean = String(rawText || '').replace(/\r\n/g, '\n').trim();
-  if (!clean) return [];
-
-  const lines = clean.split('\n').map((l) => l.trim());
-  const sections = [];
-  let currentRoman = null;
-  let currentBuffer = [];
-
-  const flushBuffer = () => {
-    const joined = currentBuffer.join('\n').trim();
-    currentBuffer = [];
-    if (!joined) return;
-    if (currentRoman) {
-      currentRoman.content = currentRoman.content
-        ? `${currentRoman.content}\n\n${joined}`
-        : joined;
-    } else {
-      currentRoman = {
-        title: 'I. Cronache Dinastiche',
-        content: joined
-      };
-      sections.push(currentRoman);
-    }
-  };
-
-  for (const line of lines) {
-    if (!line || line === '---') {
-      currentBuffer.push('');
-      continue;
-    }
-
-    const h1Match = line.match(/^#\s+(.+)$/);
-    const romanMatch = line.match(
-      /^#+\s*(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|XIII|XIV|XV|XVI|XVII|XVIII|XIX|XX)\.\s*(.+)$/i
-    );
-    if (h1Match && !romanMatch) {
-      flushBuffer();
-      currentRoman = {
-        title: h1Match[1].trim(),
-        content: ''
-      };
-      sections.push(currentRoman);
-      continue;
-    }
-
-    if (romanMatch) {
-      flushBuffer();
-      currentRoman = {
-        title: `${romanMatch[1].toUpperCase()}. ${romanMatch[2].trim()}`,
-        content: ''
-      };
-      sections.push(currentRoman);
-      continue;
-    }
-
-    const h2Match = line.match(/^##\s+(.+)$/);
-    if (h2Match) {
-      currentBuffer.push(`[SUBH2] ${h2Match[1].trim()}`);
-      continue;
-    }
-
-    const h3Match = line.match(/^###\s+(.+)$/);
-    if (h3Match) {
-      currentBuffer.push(`[SUBH3] ${h3Match[1].trim()}`);
-      continue;
-    }
-
-    currentBuffer.push(line);
-  }
-
-  flushBuffer();
-  return sections;
-}
-
-// Parser prioritario per il formato generato dal Prompt Ufficiale ([DINASTIA], [SOTTOFAZIONI], [PERSONAGGI], [UNITA], [WIKI])
-function parseStructuredPromptOutput(rawText = '', defaultColor = '#C5A059') {
-  const text = String(rawText || '').replace(/\r\n/g, '\n');
-  if (!/\[(DINASTIA|SOTTOFAZIONI|PERSONAGGI|UNITA|WIKI)\]/i.test(text)) {
-    return null;
-  }
-
-  const getBlock = (tag) => {
-    const regex = new RegExp(`\\[${tag}\\]\\s*([\\s\\S]*?)(?=\\n\\[(?:DINASTIA|SOTTOFAZIONI|PERSONAGGI|UNITA|WIKI)\\]|$)`, 'i');
-    const match = text.match(regex);
-    return match ? match[1].trim() : '';
-  };
-
-  const dinBlock = getBlock('DINASTIA');
-  const getDinField = (label) => {
-    const m = dinBlock.match(new RegExp(`^${label}\\s*:\\s*(.+)$`, 'im'));
-    return m ? m[1].trim() : '';
-  };
-
-  const extractedName = getDinField('Nome');
-  const extractedPrimus = getDinField('Primus');
-  const extractedAffiliation = getDinField('Affiliazione');
-  const extractedOrigin = getDinField('Origine');
-  const extractedFlagship = getDinField('Ammiraglia');
-  const extractedMotto = getDinField('Motto');
-  const extractedStart = getDinField('Punto di partenza');
-
-  const subfactions = getBlock('SOTTOFAZIONI')
-    .split('\n')
-    .map((l) => l.replace(/^[-*]\s*/, '').trim())
-    .filter(Boolean)
-    .map((line, idx) => {
-      const [name = '', category = 'Altro / Forza Domestica'] = line.split('|').map((s) => s.trim());
-      const embId = suggestEmblemId(`${category} ${name}`);
-      const embObj = EMBLEM_LIBRARY.find((e) => e.id === embId);
-      return {
-        id: `sf-p-${Date.now()}-${idx}`,
-        name,
-        category,
-        emblemId: embId,
-        color: embObj?.defaultColor || defaultColor,
-        notes: `Contingente aggregato (${category}).`
-      };
-    });
-
-  const parseEntities = (blockText, kind) =>
-    blockText
-      .split('\n')
-      .map((l) => l.replace(/^[-*]\s*/, '').trim())
-      .filter(Boolean)
-      .map((line, idx) => {
-        const [name = '', role = kind === 'unit' ? 'Unità Nominativa' : 'Comandante', statusRaw = 'Attivo'] = line
-          .split('|')
-          .map((s) => s.trim());
-        const status = CHARACTER_STATUSES.includes(statusRaw) ? statusRaw : 'Attivo';
-        return {
-          id: `ent-p-${kind}-${Date.now()}-${idx}`,
-          kind,
-          name,
-          role,
-          status
-        };
-      });
-
-  const entities = [
-    ...parseEntities(getBlock('PERSONAGGI'), 'character'),
-    ...parseEntities(getBlock('UNITA'), 'unit')
-  ];
-
-  const wikiBody = getBlock('WIKI') || text;
-  const sections = buildWikiSectionsFromText(wikiBody);
-
-  return {
-    extractedName,
-    extractedPrimus,
-    extractedAffiliation,
-    extractedOrigin,
-    extractedFlagship,
-    extractedMotto,
-    extractedStart,
-    subfactions,
-    entities,
-    sections
-  };
-}
-
-// Estrae campi dinastici, sottofazioni, personaggi e unità dal testo senza voci arbitrarie
-function extractFieldsAndEntitiesFromWikiText(rawText = '', defaultColor = '#C5A059') {
-  const structured = parseStructuredPromptOutput(rawText, defaultColor);
-  if (structured) return structured;
-
-  const text = String(rawText || '');
-  const lower = text.toLowerCase();
-
-  const dynMatch = text.match(
-    /\b(Casa\s+[A-Z][A-Za-zÀ-ÿ'-]+|Flotta\s+[A-Z][A-Za-zÀ-ÿ'-]+(?:\s+[A-Z][A-Za-zÀ-ÿ'-]+)?)\b/
-  );
-  const extractedName = dynMatch ? dynMatch[1].trim() : '';
-
-  const primusMatch = text.match(
-    /(?:Primus|detentore[^:]*):\s*([A-Z][A-Za-zÀ-ÿ'-]+(?:\s+[A-Z][A-Za-zÀ-ÿ'-]+){1,3})/i
-  );
-  const extractedPrimus = primusMatch ? primusMatch[1].trim() : '';
-
-  const mottoMatch = text.match(/Motto[^:]*:\s*\*?([^*\n—]+)/i);
-  const extractedMotto = mottoMatch ? mottoMatch[1].trim() : '';
-
-  const flagshipMatch = text.match(
-    /(?:ammiraglia|sede dinastica)[^:]*:\s*(?:Incrociatore[^\n—]*?\*([^*]+)\*|\*([^*]+)\*|([^\n—]+))/i
-  );
-  const extractedFlagship = flagshipMatch
-    ? (flagshipMatch[1] || flagshipMatch[2] || flagshipMatch[3] || '').replace(/\*\*/g, '').trim()
-    : '';
-
-  const originMatch = text.match(/Origine[^:]*:\s*([^\n>—*]+)/i);
-  const extractedOrigin = originMatch ? originMatch[1].trim() : '';
-
-  const subfactions = [];
-  const seenSf = new Set();
-  const addSubfaction = (name, category) => {
-    const key = `${name.toLowerCase()}|${category.toLowerCase()}`;
-    if (seenSf.has(key)) return;
-    seenSf.add(key);
-    const embId = suggestEmblemId(`${category} ${name}`);
-    const embObj = EMBLEM_LIBRARY.find((e) => e.id === embId);
-    subfactions.push({
-      id: `sf-${Date.now()}-${subfactions.length + 1}`,
-      name,
-      category,
-      emblemId: embId,
-      color: embObj?.defaultColor || defaultColor,
-      notes: `Contingente citato nella cronaca dinastica (${category}).`
-    });
-  };
-
-  if (lower.includes('dusk raiders')) {
-    addSubfaction('Dusk Raiders (XIV Legione)', 'Legiones Astartes — XIV Death Guard / Dusk Raiders');
-  }
-  if (lower.includes('luna wolves')) {
-    addSubfaction('Luna Wolves (XVI Legione)', 'Legiones Astartes — XVI Sons of Horus / Luna Wolves');
-  } else if (lower.includes('sons of horus')) {
-    addSubfaction('Sons of Horus (XVI Legione)', 'Legiones Astartes — XVI Sons of Horus / Luna Wolves');
-  }
-  if (lower.includes('solar auxilia') || lower.includes('418ª coorte') || lower.includes('custodes portae')) {
-    addSubfaction('418ª Coorte Solar Auxilia', 'Solar Auxilia');
-  }
-  if (lower.includes('compagnia della soglia') || lower.includes('cavalieri mendicanti')) {
-    addSubfaction('Compagnia della Soglia', 'Questoris Familia / Imperial Knights');
-  }
-  if (lower.includes('harrowing orphion') || lower.includes('xx legione')) {
-    addSubfaction('Harrowing Orphion (XX Legione)', 'Legiones Astartes — XX Alpha Legion');
-  }
-  if (lower.includes('gefolgschaft')) {
-    addSubfaction('Gefolgschaft Dinastica', 'Altro / Forza Domestica');
-  }
-
-  const entities = [];
-  const seenEnt = new Set();
-  const pushEntity = (name, role, kind = 'character', status = 'Attivo') => {
-    const cleanName = name.replace(/\*\*/g, '').trim();
-    if (!cleanName || cleanName.length < 3) return;
-    const key = cleanName.toLowerCase();
-    if (seenEnt.has(key)) return;
-    seenEnt.add(key);
-    entities.push({
-      id: `ent-${Date.now()}-${entities.length + 1}`,
-      kind,
-      name: cleanName,
-      role: role.replace(/\*\*/g, '').trim() || (kind === 'unit' ? 'Formazione Nominativa' : 'Comandante'),
-      status
-    });
-  };
-
-  const tableRows = text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.startsWith('|') && l.endsWith('|') && !l.includes('---'));
-
-  for (const row of tableRows) {
-    const cols = row
-      .slice(1, -1)
-      .split('|')
-      .map((c) => c.trim());
-    if (cols.length >= 2) {
-      const col0 = cols[0].toLowerCase();
-      if (col0 === 'nome' || col0 === 'formazione') continue;
-      const stRaw = (cols[2] || 'Attivo').toLowerCase();
-      const status =
-        stRaw.includes('dispers') || stRaw.includes('sconosciut') || stRaw.includes('sospension')
-          ? 'In sospensione'
-          : stRaw.includes('deced')
-          ? 'Deceduto'
-          : 'Attivo';
-      pushEntity(cols[0], cols[1], 'character', status);
-    }
-  }
-
-  const knownCharacters = [
-    ['Frederick von Waldenstein', 'Fondatore e Rogue Trader Primus', 'In sospensione'],
-    ['Alexander von Waldenstein', 'Rogue Trader Primus', 'Attivo'],
-    ['Mikhail von Waldenstein', 'Legate Marshal della 418ª Coorte', 'Attivo'],
-    ['Tanja Mur-han', 'Rogue Trader Scion (Seconda in comando)', 'Attivo'],
-    ['Vanja von Waldenstein', 'Rogue Trader Scion (Terza in comando)', 'Attivo'],
-    ['Leibniz von Waldenstein', 'Membro del Culto della Morte', 'Attivo'],
-    ['Hieronymus-Theta-9', 'Magos del Mechanicum', 'Attivo'],
-    ['Edran Veyr', 'Pretore dei Dusk Raiders', 'Attivo'],
-    ['Tiber Acastor', 'Pretore dei Luna Wolves', 'Attivo'],
-    ['Myron Aletes', 'Pretore della Harrowing Orphion', 'In sospensione'],
-    ['Iunia Varro', 'Legate Marshal della 418ª Coorte', 'In sospensione'],
-    ['Aldren Valcor', 'Lord Scion della Compagnia della Soglia', 'Attivo'],
-    ['Elianor Saye', 'Comandante Nautica', 'Attivo'],
-    ['Sabina Holt', 'Comandante Nautica', 'Attivo'],
-    ['Livia Soran', 'Comandante Nautica', 'Attivo']
-  ];
-
-  for (const [cName, cRole, cStatus] of knownCharacters) {
-    if (text.includes(cName)) {
-      pushEntity(cName, cRole, 'character', cStatus);
-    }
-  }
-
-  const titleRegex =
-    /\b(?:pretore|centurione|capitano(?:\s+di\s+vascello)?|comandante|magos|legate\s+marshal|lord\s+scion|scion)\s+([A-Z][A-Za-zÀ-ÿ'-]+(?:\s+[A-Z][A-Za-zÀ-ÿ'-]+){0,2})/gi;
-  let tMatch;
-  while ((tMatch = titleRegex.exec(text)) !== null) {
-    const candidate = tMatch[1].trim();
-    if (candidate.length > 3) {
-      pushEntity(candidate, tMatch[0].split(/\s+/)[0], 'character', 'Attivo');
-    }
-  }
-
-  const unitMatches =
-    text.match(/\b(\d+ª\s+Compagnia[^\n,.]*|418ª\s+Coorte[^\n,.]*|Harrowing\s+Orphion|Compagnia\s+della\s+Soglia)\b/gi) || [];
-  for (const u of unitMatches) {
-    pushEntity(u, 'Formazione Nominativa', 'unit', 'Attivo');
-  }
-
-  return {
-    extractedName,
-    extractedPrimus,
-    extractedMotto,
-    extractedFlagship,
-    extractedOrigin,
-    subfactions,
-    entities
-  };
-}
-
 // ============================================================================
-// COMPONENTE CROSS-LINKING WIKI + BLOCCHI STRUTTURATI (SOTTOPARAGRAFI & TABELLE)
+// COMPONENTE CROSS-LINKING WIKI (PROTETTO CONTRO ARRAY VUOTI)
 // ============================================================================
 function WikiText({ text, entities, onNavigate }) {
   const safeText = typeof text === 'string' ? text : String(text || '');
@@ -1323,162 +971,6 @@ function WikiText({ text, entities, onNavigate }) {
   );
 }
 
-function WikiRichBlocks({ content, allEntities, onNavigate }) {
-  const blocks = useMemo(() => {
-    const raw = String(content || '');
-    const lines = raw.split('\n');
-    const out = [];
-    let i = 0;
-
-    const shipClassRegex =
-      /^(incrociatore\s+(?:pesante|leggero|d'assalto)|fregata|grande\s+trasporto|trasporto|nave\s+(?:deposito|officina|ospedale)|vascello\s+ausiliario)/i;
-
-    while (i < lines.length) {
-      const line = lines[i].trim();
-      if (!line) {
-        i++;
-        continue;
-      }
-
-      if (line.startsWith('[SUBH2] ')) {
-        out.push({ type: 'subh2', text: line.replace('[SUBH2] ', '').trim() });
-        i++;
-        continue;
-      }
-
-      if (line.startsWith('[SUBH3] ')) {
-        out.push({ type: 'subh3', text: line.replace('[SUBH3] ', '').trim() });
-        i++;
-        continue;
-      }
-
-      if (line.startsWith('|') && line.endsWith('|')) {
-        const rows = [];
-        while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
-          const rLine = lines[i].trim();
-          if (!rLine.includes('---')) {
-            rows.push(
-              rLine
-                .slice(1, -1)
-                .split('|')
-                .map((c) => c.replace(/\*\*/g, '').trim())
-            );
-          }
-          i++;
-        }
-        if (rows.length) {
-          out.push({ type: 'table', headers: rows[0], rows: rows.slice(1) });
-        }
-        continue;
-      }
-
-      const next1 = lines[i + 1]?.trim() || '';
-      const next2 = lines[i + 2]?.trim() || '';
-      if (
-        line.length <= 45 &&
-        !line.endsWith('.') &&
-        shipClassRegex.test(next1) &&
-        next2.length > 0
-      ) {
-        const fleetRows = [];
-        while (i < lines.length) {
-          const shipName = lines[i]?.trim() || '';
-          const shipRole = lines[i + 1]?.trim() || '';
-          if (!shipName || !shipClassRegex.test(shipRole)) break;
-          i += 2;
-          const descParts = [];
-          while (i < lines.length && lines[i].trim() !== '') {
-            const cand = lines[i].trim();
-            const candNext = lines[i + 1]?.trim() || '';
-            if (cand.length <= 45 && !cand.endsWith('.') && shipClassRegex.test(candNext)) {
-              break;
-            }
-            descParts.push(cand);
-            i++;
-          }
-          fleetRows.push([shipName.replace(/\*\*/g, ''), shipRole, descParts.join(' ')]);
-          while (i < lines.length && lines[i].trim() === '') i++;
-        }
-        if (fleetRows.length >= 2) {
-          out.push({
-            type: 'table',
-            headers: ['Vascello / Unità', 'Classe / Ruolo', 'Note & Impiego'],
-            rows: fleetRows
-          });
-          continue;
-        }
-      }
-
-      out.push({ type: 'paragraph', text: line.replace(/\*\*/g, '') });
-      i++;
-    }
-
-    return out;
-  }, [content]);
-
-  return (
-    <div className="space-y-3">
-      {blocks.map((blk, idx) => {
-        if (blk.type === 'subh2') {
-          return (
-            <h4
-              key={idx}
-              className="font-imperial text-base font-semibold text-[#F3DFB1] pt-2 border-b border-[#C5A059]/15 pb-1"
-            >
-              {blk.text}
-            </h4>
-          );
-        }
-        if (blk.type === 'subh3') {
-          return (
-            <h5 key={idx} className="font-mono-imp text-xs uppercase tracking-wider text-[#C5A059] pt-1">
-              {blk.text}
-            </h5>
-          );
-        }
-        if (blk.type === 'table') {
-          return (
-            <div key={idx} className="overflow-x-auto rounded-lg border border-[#C5A059]/30 bg-[#101318]">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-[#1C2028] border-b border-[#C5A059]/30 text-[#E6C987] font-imperial">
-                    {blk.headers.map((h, hIdx) => (
-                      <th key={hIdx} className="px-3 py-2 font-semibold">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#C5A059]/15">
-                  {blk.rows.map((r, rIdx) => (
-                    <tr key={rIdx} className="hover:bg-[#171B22]">
-                      {r.map((cell, cIdx) => (
-                        <td
-                          key={cIdx}
-                          className={`px-3 py-2 align-top ${
-                            cIdx === 0 ? 'font-semibold text-[#F3DFB1]' : 'text-[#D1C9BA]'
-                          }`}
-                        >
-                          <WikiText text={cell} entities={allEntities} onNavigate={onNavigate} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        }
-        return (
-          <p key={idx} className="text-sm text-[#D1C9BA] leading-relaxed">
-            <WikiText text={blk.text} entities={allEntities} onNavigate={onNavigate} />
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
 function StatusBadge({ status, large = false }) {
   const styles =
     status === 'Attivo'
@@ -1519,6 +1011,26 @@ export default function App() {
     }
   }, [data]);
 
+  // Versioning / Istantanee (Snapshot) della campagna
+  const [snapshots, setSnapshots] = useState(() => {
+    try {
+      const raw = localStorage.getItem(SNAPSHOTS_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [snapshotLabel, setSnapshotLabel] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snapshots));
+    } catch {
+      // Gestione silenziosa in caso di quota localStorage piena
+    }
+  }, [snapshots]);
+
+  // Sessione (Pubblico = null, Giocatore = { role: 'player', dynastyId }, Admin = { role: 'admin' })
   const [session, setSession] = useState({ role: 'admin', label: 'Admin (GM)' });
   const role = session?.role || 'guest';
   const isLoggedIn = role === 'admin' || role === 'player';
@@ -1534,16 +1046,18 @@ export default function App() {
   const [showResetModal, setShowResetModal] = useState(false);
   const [showDynastyWizard, setShowDynastyWizard] = useState(false);
   const [showSubfactionModal, setShowSubfactionModal] = useState(false);
-  const [charModalKind, setCharModalKind] = useState(null);
+  const [charModalKind, setCharModalKind] = useState(null); // 'character' | 'unit' | null
   const [showBattleWizard, setShowBattleWizard] = useState(false);
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
 
+  // Toast non bloccante (nessun alert/confirm)
   const [toast, setToast] = useState(null);
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3800);
   };
 
+  // Riallinea selezioni se i dati cambiano (es. reset campagna pulita o ripristino versione)
   useEffect(() => {
     if (data.nodes.length && !data.nodes.some((n) => n.id === selectedNodeId)) {
       setSelectedNodeId(data.nodes[0].id);
@@ -1565,6 +1079,7 @@ export default function App() {
     }
   }, [data, selectedNodeId, selectedDynastyId, selectedBattleId, selectedCharId]);
 
+  // Indice globale per Cross-Linking Wiki
   const allEntities = useMemo(() => {
     const list = [];
     data.dynasties.forEach((d) => {
@@ -1594,6 +1109,7 @@ export default function App() {
     }
   };
 
+  // Backup / Import JSON
   const handleExportBackup = () => {
     try {
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -1626,26 +1142,51 @@ export default function App() {
     e.target.value = '';
   };
 
-  const handleResetDemo = () => {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignora
-    }
-    setData(DEMO_INITIAL_DATA);
+  // Azioni Versioning / Reset
+  const handleSaveSnapshot = () => {
+    const label =
+      snapshotLabel.trim() ||
+      `Versione ${snapshots.length + 1} (${new Date().toLocaleDateString('it-IT')})`;
+    const newSnap = {
+      id: `snap-${Date.now()}`,
+      label,
+      createdAt: new Date().toLocaleString('it-IT'),
+      payload: JSON.parse(JSON.stringify(data))
+    };
+    setSnapshots((prev) => [newSnap, ...prev].slice(0, 10));
+    setSnapshotLabel('');
+    showToast(`Istantanea "${label}" salvata.`);
+  };
+
+  const handleRestoreSnapshot = (snap) => {
+    if (!snap?.payload) return;
+    setData(migrateCampaignData(snap.payload));
     setShowResetModal(false);
-    showToast('Archivio ripristinato alla demo Casa Waldenstein.', 'info');
+    showToast(`Campagna ripristinata alla versione "${snap.label}".`, 'info');
+  };
+
+  const handleDeleteSnapshot = (snapId) => {
+    setSnapshots((prev) => prev.filter((s) => s.id !== snapId));
+    showToast('Istantanea eliminata.', 'info');
   };
 
   const handleLaunchCleanCampaign = () => {
+    setData(CLEAN_CAMPAIGN_DATA);
+    setShowResetModal(false);
+    showToast('Campagna ripristinata da zero: mappa base pulita pronta.', 'info');
+  };
+
+  const handleWipeAllSaves = () => {
+    setSnapshots([]);
     try {
+      localStorage.removeItem(SNAPSHOTS_KEY);
       localStorage.removeItem(STORAGE_KEY);
     } catch {
-      // Ignora
+      // ignore
     }
     setData(CLEAN_CAMPAIGN_DATA);
     setShowResetModal(false);
-    showToast('Campagna avviata in modalità pulita: mappa pronta per le iscrizioni.', 'info');
+    showToast('Tutti i salvataggi e le istantanee sono stati cancellati.', 'info');
   };
 
   const navItems = [
@@ -1670,6 +1211,7 @@ export default function App() {
         }
       `}</style>
 
+      {/* TOAST NOTIFICHE */}
       {toast && (
         <div
           className={`fixed bottom-4 right-4 z-[70] max-w-sm px-4 py-3 rounded-lg border shadow-2xl text-xs font-medium backdrop-blur-md ${
@@ -1684,6 +1226,7 @@ export default function App() {
         </div>
       )}
 
+      {/* HEADER PRINCIPALE */}
       <header className="sticky top-0 z-40 bg-[#12151B]/95 backdrop-blur-md border-b border-[#C5A059]/30">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1718,7 +1261,7 @@ export default function App() {
                   type="button"
                   onClick={() => setShowResetModal(true)}
                   className="p-1.5 rounded bg-[#1C2028] hover:bg-[#8A1C1C]/30 border border-[#C5A059]/30 text-[#C5A059] transition-colors"
-                  title="Gestione Lancio Campagna / Reset"
+                  title="Gestione Versioni, Salvataggi & Reset"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
@@ -1760,6 +1303,7 @@ export default function App() {
           </div>
         </div>
 
+        {/* BARRA DI NAVIGAZIONE RESPONSIVE */}
         <div className="border-t border-[#C5A059]/15 bg-[#0F1218]">
           <div className="max-w-7xl mx-auto px-2 sm:px-6 flex items-center gap-1 overflow-x-auto no-scrollbar py-1.5">
             {navItems.map((item) => {
@@ -1788,13 +1332,14 @@ export default function App() {
                 onClick={() => setShowResetModal(true)}
                 className="md:hidden ml-auto px-2.5 py-2 rounded text-[11px] font-mono-imp text-[#C5A059] bg-[#1C2028] border border-[#C5A059]/30 shrink-0"
               >
-                GM Tools
+                Versioni
               </button>
             )}
           </div>
         </div>
       </header>
 
+      {/* CONTENUTO PRINCIPALE */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
         {activeTab === 'map' && (
           <StarMapSection
@@ -1894,6 +1439,7 @@ export default function App() {
         )}
       </main>
 
+      {/* FOOTER CON DISCLAIMER LEGALE GAMES WORKSHOP */}
       <footer className="border-t border-[#C5A059]/20 bg-[#0A0C10] py-4 px-4 text-center">
         <div className="max-w-5xl mx-auto space-y-1">
           <p className="font-imperial text-xs text-[#C5A059] tracking-wider">
@@ -1905,6 +1451,7 @@ export default function App() {
         </div>
       </footer>
 
+      {/* MODALI */}
       {showLoginModal && (
         <LoginModal
           data={data}
@@ -1918,33 +1465,114 @@ export default function App() {
       )}
 
       {showResetModal && (
-        <ModalWrapper title="Strumenti GM — Stato Campagna & Backup" onClose={() => setShowResetModal(false)}>
-          <div className="space-y-4 text-xs text-[#D1C9BA]">
-            <p>
-              Scegli se avviare la campagna in <strong>Modalità Lancio Pulita</strong> (solo la mappa base della Coronid Prohibition Zone senza fazioni, pronta per le iscrizioni progressive dei giocatori) oppure ripristinare i dati demo di <strong>Casa Waldenstein</strong>.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <ModalWrapper
+          title="Strumenti GM — Versioni, Salvataggi & Reset"
+          onClose={() => setShowResetModal(false)}
+          wide
+        >
+          <div className="space-y-5 text-xs text-[#D1C9BA]">
+            {/* SALVA NUOVA VERSIONE */}
+            <div className="p-3.5 rounded-lg bg-[#101318] border border-[#C5A059]/30 space-y-2.5">
+              <div className="font-imperial text-sm text-[#E6C987] font-semibold">
+                Salva Istantanea (Versioning)
+              </div>
+              <p className="text-[11px] text-[#9CA3AF]">
+                Crea un punto di ripristino della campagna attuale (mappa, dinastie, personaggi, battaglie, cronologia e vox).
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  value={snapshotLabel}
+                  onChange={(e) => setSnapshotLabel(e.target.value)}
+                  placeholder="es. Prima dell'assalto a Vespera Tertia"
+                  className="flex-1 bg-[#161920] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveSnapshot}
+                  className="px-4 py-2 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold shrink-0"
+                >
+                  + Salva Versione
+                </button>
+              </div>
+            </div>
+
+            {/* ELENCO VERSIONI SALVATE */}
+            <div className="space-y-2">
+              <div className="font-imperial text-xs uppercase tracking-widest text-[#C5A059]">
+                Versioni Salvate ({snapshots.length}/10)
+              </div>
+              {snapshots.length === 0 ? (
+                <p className="text-[11px] text-[#6B7280] italic p-3 rounded bg-[#101318] border border-[#C5A059]/15">
+                  Nessuna istantanea ancora salvata.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {snapshots.map((snap) => (
+                    <div
+                      key={snap.id}
+                      className="p-3 rounded-lg bg-[#101318] border border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#F3DFB1] truncate">
+                          {snap.label}
+                        </div>
+                        <div className="font-mono-imp text-[10px] text-[#9CA3AF]">
+                          {snap.createdAt} · {snap.payload?.dynasties?.length || 0} dinastie ·{' '}
+                          {snap.payload?.battles?.length || 0} battaglie
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreSnapshot(snap)}
+                          className="px-2.5 py-1 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/40 text-[11px] text-[#E6C987]"
+                        >
+                          Ripristina
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSnapshot(snap.id)}
+                          className="p-1.5 rounded bg-[#1C2028] hover:bg-[#8A1C1C]/40 border border-[#C5A059]/20 text-[#9CA3AF] hover:text-red-200"
+                          title="Elimina versione"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* RESET DA ZERO & CANCELLAZIONE SALVATAGGI */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#C5A059]/20">
               <button
                 type="button"
                 onClick={handleLaunchCleanCampaign}
                 className="p-3 rounded-lg bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/50 text-left space-y-1"
               >
-                <div className="font-imperial text-sm text-[#E6C987] font-semibold">Avvia Campagna Pulita</div>
+                <div className="font-imperial text-sm text-[#E6C987] font-semibold">
+                  Ripristina da Zero (Mappa Pulita)
+                </div>
                 <p className="text-[11px] text-[#9CA3AF]">
-                  Mappa base senza fazioni: i nodi si popoleranno automaticamente tramite i Wizard dei giocatori.
+                  Azzera la campagna attuale mantenendo le tue istantanee salvate.
                 </p>
               </button>
               <button
                 type="button"
-                onClick={handleResetDemo}
+                onClick={handleWipeAllSaves}
                 className="p-3 rounded-lg bg-[#1C2028] hover:bg-[#8A1C1C]/30 border border-[#8A1C1C]/50 text-left space-y-1"
               >
-                <div className="font-imperial text-sm text-red-200 font-semibold">Ripristina Demo Waldenstein</div>
+                <div className="font-imperial text-sm text-red-200 font-semibold">
+                  Cancella Tutti i Salvataggi
+                </div>
                 <p className="text-[11px] text-[#9CA3AF]">
-                  Ricarica Casa Waldenstein, Flotta Jhuttlander e la battaglia di esempio.
+                  Elimina tutte le istantanee locali e riporta il portale allo stato pulito.
                 </p>
               </button>
             </div>
+
+            {/* BACKUP JSON */}
             <div className="pt-3 border-t border-[#C5A059]/20 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -1955,7 +1583,12 @@ export default function App() {
               </button>
               <label className="px-3 py-2 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[#E6C987] cursor-pointer">
                 Importa Backup JSON
-                <input type="file" accept="application/json" onChange={handleImportBackup} className="hidden" />
+                <input
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportBackup}
+                  className="hidden"
+                />
               </label>
             </div>
           </div>
@@ -1966,7 +1599,6 @@ export default function App() {
         <DynastyWizardModal
           data={data}
           onClose={() => setShowDynastyWizard(false)}
-          showToast={showToast}
           onCreate={(newDynasty, extractedChars, nodeAction) => {
             setData((prev) => {
               let updatedNodes = [...prev.nodes];
@@ -2097,7 +1729,7 @@ export default function App() {
 }
 
 // ============================================================================
-// SEZIONE 1: MAPPA STELLARE INTERATTIVA (ESPANDIBILE + LEGGENDA + SPACE HULK)
+// SEZIONE 1: MAPPA STELLARE INTERATTIVA
 // ============================================================================
 function MapNodeIconSVG({ category, color, isPreview = false }) {
   const s = isPreview ? 1 : 0.36;
@@ -2219,92 +1851,30 @@ function StarMapSection({
 
   const handleExpandMap = () => {
     const nextTier = (data.mapTier || 1) + 1;
-    const balancedPool = [
+    const expansionPresets = [
       {
-        name: `Kaelen-Aethel ${nextTier === 2 ? 'Prime' : 'Minor'}`,
-        nodeCategory: 'imperial_world',
-        type: 'Mondo Imperiale / Osservatorio',
-        zone: `Anello Esterno ${nextTier}`,
-        description: 'Mondo fortificato lungo i corridoi di rifornimento dei Coronid Deeps con antiche postazioni auspex.'
-      },
-      {
-        name: `Forgia Korvax-${nextTier}09`,
-        nodeCategory: 'forge_world',
-        type: 'Mondo Forgia (Mechanicum)',
-        zone: `Anello Esterno ${nextTier}`,
-        description: 'Fonderie e bacini automatizzati del Mechanicum attivi nonostante le interferenze della Zona Proibita.'
-      },
-      {
-        name: `Bastione Draken-${nextTier}`,
-        nodeCategory: 'fortress_asteroid',
-        type: 'Asteroide-Fortezza (Star Fort)',
-        zone: `Anello Esterno ${nextTier}`,
-        description: 'Asteroide corazzato armato con batterie macro-cannone e torri di guardia orbitale.'
-      },
-      {
-        name: `Stazione Vespera-Nord ${nextTier}`,
-        nodeCategory: 'quarantine_station',
-        type: 'Stazione di Quarantena / Orbitale',
-        zone: `Anello Esterno ${nextTier}`,
-        description: 'Avamposto di controllo del perimetro con banchine di attracco parzialmente intatte.'
-      },
-      {
-        name: `Faro Astropatico Caelum-${nextTier}`,
-        nodeCategory: 'astropathic_relay',
-        type: 'Faro Astropatico / Rotta',
-        zone: `Anello Esterno ${nextTier}`,
-        description: 'Stazione ripetitrice lungo una rotta alternativa verso il Dominio di Agathon.'
-      },
-      {
+        id: `exp-hulk-${nextTier}`,
         name: `Hulk "Omen ${nextTier === 2 ? 'Secundus' : 'Tertius'}"`,
         nodeCategory: nextTier === 2 ? 'space_hulk_colossal' : 'space_hulk_minor',
         type: nextTier === 2 ? 'Space Hulk — Classe Colossale' : 'Space Hulk — Classe Minore',
+        coords: `CPZ-EXP${nextTier} // 88.4N - 14.2E`,
+        x: nextTier === 2 ? 12 : 92,
+        y: nextTier === 2 ? 18 : 84,
         zone: `Anello Esterno ${nextTier}`,
-        description: 'Conglomerato di scafi derivanti dal Warp, ricco di reliquie, arsenali sigillati e minacce Zone Mortalis.'
+        description: 'Nuova anomalia cartografica rilevata dagli auspex lungo il confine espanso della Zona Proibita.',
+        connections: [data.nodes[0]?.id].filter(Boolean),
+        subUnits: [
+          { id: `su-exp-${Date.now()}-1`, name: 'Nucleo Centrale', controllerId: 'neutral', note: 'Inesplorato.' },
+          { id: `su-exp-${Date.now()}-2`, name: "Ponte d'Abbordaggio", controllerId: 'neutral', note: 'Accesso Zone Mortalis.' }
+        ]
       }
     ];
-
-    const newNodes = [];
-    const workingNodes = [...data.nodes];
-
-    for (let i = 0; i < 3; i++) {
-      const template = balancedPool[(nextTier + i) % balancedPool.length];
-      const { x, y } = generateFreeCoordinates(workingNodes, nextTier);
-      const connections = findNearestNodeIds(x, y, workingNodes, 2);
-      const created = {
-        id: `exp-${nextTier}-${i}-${Date.now()}`,
-        name: template.name,
-        nodeCategory: template.nodeCategory,
-        type: template.type,
-        coords: `CPZ-E${nextTier} // ${x}.4N - ${y}.8E`,
-        x,
-        y,
-        zone: template.zone,
-        description: template.description,
-        connections,
-        subUnits: [
-          { id: `su-e-${Date.now()}-${i}-1`, name: 'Settore Principale', controllerId: 'neutral', note: 'Obiettivo strategico.' },
-          { id: `su-e-${Date.now()}-${i}-2`, name: 'Avamposto Periferico', controllerId: 'neutral', note: 'Area contendibile.' }
-        ]
-      };
-      newNodes.push(created);
-      workingNodes.push(created);
-    }
-
     setData((prev) => ({
       ...prev,
       mapTier: nextTier,
-      nodes: [
-        ...prev.nodes.map((existing) => {
-          const linked = newNodes.filter((nn) => nn.connections.includes(existing.id)).map((nn) => nn.id);
-          return linked.length
-            ? { ...existing, connections: Array.from(new Set([...existing.connections, ...linked])) }
-            : existing;
-        }),
-        ...newNodes
-      ]
+      nodes: [...prev.nodes, ...expansionPresets]
     }));
-    showToast(`Mappa stellare espansa all'Anello ${nextTier} con 3 nuovi nodi bilanciati.`);
+    showToast(`Mappa stellare espansa all'Anello ${nextTier}!`);
   };
 
   const handleChangeSubUnitController = (subUnitId, newControllerId) => {
@@ -2392,7 +1962,7 @@ function StarMapSection({
         </div>
 
         <div
-          className={`relative flex-1 min-h-[340px] sm:min-h-[520px] cogitator-grid select-none overflow-hidden ${
+          className={`relative flex-1 min-h-[340px] sm:min-h-[540px] cogitator-grid select-none overflow-hidden ${
             isDragging ? 'cursor-grabbing' : 'cursor-grab'
           }`}
           onPointerDown={handlePointerDown}
@@ -2433,7 +2003,7 @@ function StarMapSection({
           <svg
             viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
             preserveAspectRatio="xMidYMid meet"
-            className="w-full h-[340px] sm:h-[520px] touch-none"
+            className="w-full h-[340px] sm:h-[540px] touch-none"
           >
             <circle cx="50" cy="50" r="26" fill="none" stroke="#C5A059" strokeOpacity="0.16" strokeWidth="0.3" />
             <circle
@@ -2518,22 +2088,6 @@ function StarMapSection({
               );
             })}
           </svg>
-        </div>
-
-        <div className="px-3.5 py-2.5 bg-[#0F1218] border-t border-[#C5A059]/20">
-          <div className="font-mono-imp text-[10px] uppercase tracking-widest text-[#C5A059] mb-1.5">
-            Legenda Tipologie Cartografiche
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 text-[11px] text-[#D1C9BA]">
-            {NODE_CATEGORIES.map((cat) => (
-              <div key={cat.id} className="flex items-center gap-1.5 min-w-0">
-                <svg viewBox="-12 -12 24 24" className="w-5 h-5 shrink-0">
-                  <MapNodeIconSVG category={cat.id} color="#C5A059" isPreview />
-                </svg>
-                <span className="truncate">{cat.short}</span>
-              </div>
-            ))}
-          </div>
         </div>
       </div>
 
@@ -2637,7 +2191,7 @@ function StarMapSection({
 }
 
 // ============================================================================
-// SEZIONE 2: WIKI DINASTIE & SOTTOFAZIONI (CON EMBLEMI ARALDICI)
+// SEZIONE 2: WIKI DINASTIE & SOTTOFAZIONI
 // ============================================================================
 function WikiSection({
   data,
@@ -2770,11 +2324,13 @@ function WikiSection({
               </div>
 
               {(dynasty.sections || []).map((sec, idx) => (
-                <div key={idx} className="space-y-2.5">
+                <div key={idx} className="space-y-2">
                   <h3 className="font-imperial text-lg text-[#E6C987] border-b border-[#C5A059]/20 pb-1">
                     {sec.title}
                   </h3>
-                  <WikiRichBlocks content={sec.content} allEntities={allEntities} onNavigate={onNavigate} />
+                  <p className="text-sm text-[#D1C9BA] leading-relaxed whitespace-pre-line">
+                    <WikiText text={sec.content} entities={allEntities} onNavigate={onNavigate} />
+                  </p>
                 </div>
               ))}
 
@@ -2976,11 +2532,12 @@ function WikiSection({
 }
 
 // ============================================================================
-// SEZIONE 3: ARCHIVIO BATTAGLIE & CRONACHE WIKI IA
+// SEZIONE 3: ARCHIVIO BATTAGLIE & CRONACHE WIKI
 // ============================================================================
 function BattlesSection({
   data,
   setData,
+  role,
   isLoggedIn,
   selectedBattleId,
   setSelectedBattleId,
@@ -3146,13 +2703,14 @@ function BattlesSection({
 }
 
 // ============================================================================
-// SEZIONE 4: PERSONAGGI & UNITÀ (CON CICATRICI DI GUERRA / ONORIFICENZE)
+// SEZIONE 4: PERSONAGGI & UNITÀ
 // ============================================================================
 function CharactersSection({
   data,
   setData,
   role,
   session,
+  isLoggedIn,
   selectedCharId,
   setSelectedCharId,
   allEntities,
@@ -3568,7 +3126,7 @@ function CharactersSection({
 }
 
 // ============================================================================
-// SEZIONE 5: CRONOLOGIA GLOBALE DELLA CAMPAGNA (MANUALE + IA)
+// SEZIONE 5: CRONOLOGIA GLOBALE DELLA CAMPAGNA
 // ============================================================================
 function TimelineSection({
   data,
@@ -3766,7 +3324,7 @@ function TimelineSection({
 }
 
 // ============================================================================
-// SEZIONE 6: BACHECA DISPACCI VOX & DIPLOMAZIA (MANUALE + IA)
+// SEZIONE 6: BACHECA DISPACCI VOX & DIPLOMAZIA
 // ============================================================================
 function VoxSection({ data, setData, role, session, isLoggedIn, allEntities, onNavigate, showToast }) {
   const defaultDynasty =
@@ -3863,7 +3421,7 @@ function VoxSection({ data, setData, role, session, isLoggedIn, allEntities, onN
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder='es. Ultimatum per lo Space Hulk Ferrum Maledictum'
+                placeholder="es. Ultimatum per lo Space Hulk Ferrum Maledictum"
                 className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"
               />
             </div>
@@ -3941,7 +3499,7 @@ function VoxSection({ data, setData, role, session, isLoggedIn, allEntities, onN
 }
 
 // ============================================================================
-// MODALI: WRAPPER, LOGIN, WIZARD DINASTIA (CON GENERA PROMPT + CONFERMA)
+// MODALI: WRAPPER, LOGIN, WIZARD DINASTIA, SOTTOFAZIONE, PERSONAGGI, BATTAGLIA, NODO
 // ============================================================================
 function ModalWrapper({ title, onClose, children, wide = false }) {
   return (
@@ -4009,7 +3567,7 @@ function LoginModal({ data, onClose, onLogin }) {
             }`}
           >
             <div className="font-semibold">Admin (GM)</div>
-            <div className="text-[11px] opacity-75">Controllo mappa, nodi, eventi e backup</div>
+            <div className="text-[11px] opacity-75">Controllo mappa, nodi, eventi e versioni</div>
           </button>
         </div>
 
@@ -4042,10 +3600,7 @@ function LoginModal({ data, onClose, onLogin }) {
   );
 }
 
-function DynastyWizardModal({ data, onClose, onCreate, showToast }) {
-  const [step, setStep] = useState('edit'); // 'edit' | 'review'
-  const [showPromptBox, setShowPromptBox] = useState(false);
-
+function DynastyWizardModal({ data, onClose, onCreate }) {
   const [name, setName] = useState('');
   const [primus, setPrimus] = useState('');
   const [affiliation, setAffiliation] = useState('Lealista');
@@ -4056,18 +3611,14 @@ function DynastyWizardModal({ data, onClose, onCreate, showToast }) {
   const [emblemId, setEmblemId] = useState('rogue_trader');
   const [wikiText, setWikiText] = useState('');
 
-  const [sfCategory, setSfCategory] = useState('');
+  const [sfCategory, setSfCategory] = useState(SUBFACTION_CATEGORIES[0]);
   const [sfName, setSfName] = useState('');
-  const [sfEmblemId, setSfEmblemId] = useState('rogue_trader');
+  const [sfEmblemId, setSfEmblemId] = useState(suggestEmblemId(SUBFACTION_CATEGORIES[0]));
 
   const [startMode, setStartMode] = useState('from_wiki');
   const [selectedMapNodeId, setSelectedMapNodeId] = useState(data.nodes[0]?.id || '');
   const [customStartNodeName, setCustomStartNodeName] = useState('');
   const [customStartNodeCategory, setCustomStartNodeCategory] = useState('fortress_asteroid');
-
-  const [reviewSections, setReviewSections] = useState([]);
-  const [reviewSubfactions, setReviewSubfactions] = useState([]);
-  const [reviewEntities, setReviewEntities] = useState([]);
 
   const extractedWikiLocations = useMemo(() => extractLocationsFromWikiText(wikiText), [wikiText]);
 
@@ -4079,102 +3630,37 @@ function DynastyWizardModal({ data, onClose, onCreate, showToast }) {
     return scored.sort((a, b) => b.neutralCount - a.neutralCount).slice(0, 3);
   }, [data.nodes]);
 
-  const handleCopyPrompt = async () => {
-    const textToCopy = wikiText.trim()
-      ? FACTION_IMPORT_PROMPT.replace('[INCOLLA QUI IL TUO TESTO]', wikiText.trim())
-      : FACTION_IMPORT_PROMPT;
-    try {
-      await navigator.clipboard.writeText(textToCopy);
-      if (showToast) showToast('Prompt copiato negli appunti! Incollalo nella tua IA.');
-    } catch {
-      setShowPromptBox(true);
-    }
-  };
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!name.trim() || !primus.trim()) return;
 
-  const handleWikifyAndReview = () => {
-    const result = extractFieldsAndEntitiesFromWikiText(wikiText, color);
-    const {
-      extractedName,
-      extractedPrimus,
-      extractedAffiliation,
-      extractedMotto,
-      extractedFlagship,
-      extractedOrigin,
-      extractedStart,
-      subfactions,
-      entities
-    } = result;
-
-    if (!name.trim() && extractedName) setName(extractedName);
-    if (!primus.trim() && extractedPrimus) setPrimus(extractedPrimus);
-    if (extractedAffiliation && ['Lealista', 'Traditore', 'Neutrale'].includes(extractedAffiliation)) {
-      setAffiliation(extractedAffiliation);
-    }
-    if (!motto.trim() && extractedMotto) setMotto(extractedMotto);
-    if (!flagship.trim() && extractedFlagship) setFlagship(extractedFlagship);
-    if (!origin.trim() && extractedOrigin) setOrigin(extractedOrigin);
-
-    const sections = result.sections || buildWikiSectionsFromText(wikiText);
-
-    if (sfName.trim()) {
-      subfactions.unshift({
-        id: `sf-manual-${Date.now()}`,
-        name: sfName.trim(),
-        category: sfCategory || 'Altro / Forza Domestica',
-        emblemId: sfEmblemId || 'rogue_trader',
-        color,
-        notes: `Contingente iniziale aggregato a ${name.trim() || extractedName || 'la Dinastia'}.`
-      });
-    }
-
-    if (!customStartNodeName.trim()) {
-      if (extractedStart) setCustomStartNodeName(extractedStart);
-      else if (extractedWikiLocations.length > 0) setCustomStartNodeName(extractedWikiLocations[0]);
-    }
-
-    setReviewSections(sections);
-    setReviewSubfactions(subfactions);
-    setReviewEntities(entities);
-    setStep('review');
-  };
-
-  const finalizeCreation = (e) => {
-    if (e) e.preventDefault();
-    const finalName = name.trim() || 'Dinastia Senza Nome';
-    const finalPrimus = primus.trim() || 'Rogue Trader Primus';
     const dynId = `dyn-${Date.now()}`;
-
     const paragraphs = wikiText
       .split(/\n+/)
       .map((p) => p.trim())
-      .filter((p) => p && !p.startsWith('#') && !p.startsWith('|') && !p.startsWith('[') && p !== '---');
+      .filter(Boolean);
 
     const overview =
       paragraphs[0] ||
-      `${finalName} è una dinastia di Rogue Trader guidata da ${finalPrimus}, schierata sul fronte ${affiliation} nella Coronid Prohibition Zone.`;
+      `${name.trim()} è una dinastia di Rogue Trader guidata da ${primus.trim()}, schierata sul fronte ${affiliation} nella Coronid Prohibition Zone.`;
 
-    const sectionsToSave =
-      reviewSections.length > 0
-        ? reviewSections
-        : paragraphs.length > 1
+    const sections =
+      paragraphs.length > 1
         ? [{ title: 'I. Cronache e Background Dinastico', content: paragraphs.slice(1).join('\n\n') }]
         : [];
 
-    const subfactionsToSave =
-      reviewSubfactions.length > 0
-        ? reviewSubfactions
-        : sfName.trim()
-        ? [
-            {
-              id: `sf-${Date.now()}`,
-              name: sfName.trim(),
-              category: sfCategory || 'Altro / Forza Domestica',
-              emblemId: sfEmblemId || 'rogue_trader',
-              color,
-              notes: `Contingente iniziale aggregato a ${finalName}.`
-            }
-          ]
-        : [];
+    const subfactions = sfName.trim()
+      ? [
+          {
+            id: `sf-${Date.now()}`,
+            name: sfName.trim(),
+            category: sfCategory,
+            emblemId: sfEmblemId,
+            color,
+            notes: `Contingente iniziale aggregato a ${name.trim()}.`
+          }
+        ]
+      : [];
 
     let nodeAction = null;
     if (startMode === 'ai_map_pick' && selectedMapNodeId) {
@@ -4183,8 +3669,8 @@ function DynastyWizardModal({ data, onClose, onCreate, showToast }) {
     } else {
       const chosenName =
         startMode === 'from_wiki'
-          ? customStartNodeName.trim() || extractedWikiLocations[0] || `Avamposto ${finalName}`
-          : customStartNodeName.trim() || `Rifugio ${finalName.split(' ').pop()}`;
+          ? customStartNodeName.trim() || extractedWikiLocations[0] || `Avamposto ${name.trim()}`
+          : customStartNodeName.trim() || `Rifugio ${name.trim().split(' ').pop()}`;
 
       const { x, y } = generateFreeCoordinates(data.nodes, data.mapTier || 1);
       const connections = findNearestNodeIds(x, y, data.nodes, 2);
@@ -4200,12 +3686,12 @@ function DynastyWizardModal({ data, onClose, onCreate, showToast }) {
         x,
         y,
         zone: startMode === 'from_wiki' ? 'Origine Wiki Dinastia' : 'Generato da IA',
-        description: `Base operativa iniziale di ${finalName} (${finalPrimus}), integrata automaticamente nella carta della Coronid Prohibition Zone.`,
+        description: `Base operativa iniziale di ${name.trim()} (${primus.trim()}), integrata automaticamente nella carta della Coronid Prohibition Zone.`,
         connections,
         subUnits: [
           {
             id: `su-${Date.now()}-1`,
-            name: `Fortezza / Attracco ${finalName}`,
+            name: `Fortezza / Attracco ${name.trim()}`,
             controllerId: dynId,
             note: 'Punto di partenza iniziale della dinastia.'
           },
@@ -4222,8 +3708,8 @@ function DynastyWizardModal({ data, onClose, onCreate, showToast }) {
 
     const newDynasty = {
       id: dynId,
-      name: finalName,
-      primus: finalPrimus,
+      name: name.trim(),
+      primus: primus.trim(),
       affiliation,
       origin: origin.trim() || 'Segmentum Obscurus',
       flagship: flagship.trim() || 'Incrociatore Dinastico',
@@ -4235,319 +3721,188 @@ function DynastyWizardModal({ data, onClose, onCreate, showToast }) {
       groupPhotoUrl: '',
       startingNodeId: nodeAction?.node?.id || nodeAction?.nodeId || null,
       overview,
-      sections: sectionsToSave,
-      subfactions: subfactionsToSave
+      sections,
+      subfactions
     };
 
-    const mappedEntities = reviewEntities.map((ent, idx) => ({
-      id: `${ent.kind === 'unit' ? 'unit' : 'char'}-${Date.now()}-${idx}`,
-      kind: ent.kind || 'character',
+    const primusChar = {
+      id: `char-${Date.now()}`,
+      kind: 'character',
       dynastyId: dynId,
       subfactionId: null,
-      name: ent.name,
-      role: ent.role || (ent.kind === 'unit' ? 'Unità Nominativa' : 'Comandante'),
-      status: ent.status || 'Attivo',
+      name: primus.trim(),
+      role: 'Rogue Trader Primus',
+      status: 'Attivo',
       imageUrl: '',
-      bio: `Registrato dalla cronaca di ${finalName}.`,
-      honors: [],
+      bio: `Detentore della Warrant of Trade di ${name.trim()}.`,
+      honors: [{ id: `h-init-${Date.now()}`, type: 'Onorificenza', title: 'Ingresso nella Zona Proibita', date: '014.M31' }],
       evolution: ''
-    }));
+    };
 
-    const hasPrimus = mappedEntities.some(
-      (c) => c.name.toLowerCase() === finalPrimus.toLowerCase()
-    );
-    const allChars = hasPrimus
-      ? mappedEntities
-      : [
-          {
-            id: `char-${Date.now()}-primus`,
-            kind: 'character',
-            dynastyId: dynId,
-            subfactionId: null,
-            name: finalPrimus,
-            role: 'Rogue Trader Primus',
-            status: 'Attivo',
-            imageUrl: '',
-            bio: `Detentore della Warrant of Trade di ${finalName}.`,
-            honors: [
-              {
-                id: `h-init-${Date.now()}`,
-                type: 'Onorificenza',
-                title: 'Ingresso nella Zona Proibita',
-                date: '014.M31'
-              }
-            ],
-            evolution: ''
-          },
-          ...mappedEntities
-        ];
-
-    onCreate(newDynasty, allChars, nodeAction);
+    onCreate(newDynasty, [primusChar], nodeAction);
   };
 
   return (
-    <ModalWrapper
-      title={
-        step === 'review'
-          ? 'Revisione & Conferma Dati Wikipizzati'
-          : 'Wizard Nuova Dinastia (Rogue Trader Primus)'
-      }
-      onClose={onClose}
-      wide
-    >
-      {step === 'edit' ? (
-        <form onSubmit={finalizeCreation} className="space-y-4 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[#C5A059] mb-1">Nome Dinastia *</label>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="es. Casa Waldenstein"
-                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
-              />
-            </div>
-            <div>
-              <label className="block text-[#C5A059] mb-1">Rogue Trader Primus *</label>
-              <input
-                value={primus}
-                onChange={(e) => setPrimus(e.target.value)}
-                placeholder="es. Alexander von Waldenstein"
-                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
-              />
-            </div>
-            <div>
-              <label className="block text-[#C5A059] mb-1">Affiliazione *</label>
-              <select
-                value={affiliation}
-                onChange={(e) => setAffiliation(e.target.value)}
-                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
-              >
-                <option value="Lealista">Lealista</option>
-                <option value="Traditore">Traditore</option>
-                <option value="Neutrale">Neutrale</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[#C5A059] mb-1">Nave Ammiraglia</label>
-              <input
-                value={flagship}
-                onChange={(e) => setFlagship(e.target.value)}
-                placeholder="es. Incrociatore pesante Auctoritas"
-                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
-              />
-            </div>
-            <div>
-              <label className="block text-[#C5A059] mb-1">Motto Dinastico</label>
-              <input
-                value={motto}
-                onChange={(e) => setMotto(e.target.value)}
-                placeholder="es. Nullius fortunae obnoxii"
-                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
-              />
-            </div>
-            <div>
-              <label className="block text-[#C5A059] mb-1">Colore &amp; Emblema</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={color}
-                  onChange={(e) => setColor(e.target.value)}
-                  className="w-9 h-9 bg-transparent border-0 cursor-pointer shrink-0"
-                />
-                <select
-                  value={emblemId}
-                  onChange={(e) => setEmblemId(e.target.value)}
-                  className="flex-1 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-2 text-[#E6E0D4]"
-                >
-                  {EMBLEM_LIBRARY.map((em) => (
-                    <option key={em.id} value={em.id}>
-                      {em.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-[#C5A059]">
-                Panoramica / Testo Wiki Dinastia
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPromptBox((prev) => !prev)}
-                  className="px-2.5 py-1.5 rounded bg-[#161920] hover:bg-[#1C2028] border border-[#C5A059]/50 text-[#E6C987] font-medium"
-                >
-                  Genera Prompt per Fazione
-                </button>
-                <button
-                  type="button"
-                  onClick={handleWikifyAndReview}
-                  className="px-3 py-1.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/60 text-[#E6C987] font-semibold flex items-center gap-1.5"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#C5A059]" />
-                  Wikipeizza &amp; Revisiona
-                </button>
-              </div>
-            </div>
-
-            {showPromptBox && (
-              <div className="p-3 rounded-lg bg-[#0E1116] border border-[#C5A059]/40 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-[#E6C987] font-semibold">
-                    Copia questo prompt, incollalo in una IA (ChatGPT / Claude / Gemini) e poi re-incolla qui la risposta:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyPrompt}
-                    className="px-2.5 py-1 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] text-[11px] font-semibold"
-                  >
-                    Copia Prompt
-                  </button>
-                </div>
-                <textarea
-                  readOnly
-                  rows={8}
-                  value={
-                    wikiText.trim()
-                      ? FACTION_IMPORT_PROMPT.replace('[INCOLLA QUI IL TUO TESTO]', wikiText.trim())
-                      : FACTION_IMPORT_PROMPT
-                  }
-                  className="w-full bg-[#161920] border border-[#C5A059]/25 rounded p-2 font-mono-imp text-[11px] text-[#D1C9BA]"
-                />
-              </div>
-            )}
-
-            <textarea
-              rows={5}
-              value={wikiText}
-              onChange={(e) => setWikiText(e.target.value)}
-              placeholder="Incolla qui la risposta strutturata generata dall'IA (con [DINASTIA], [SOTTOFAZIONI], [PERSONAGGI], [UNITA], [WIKI]) oppure il tuo testo libero..."
+    <ModalWrapper title="Wizard Nuova Dinastia (Rogue Trader Primus)" onClose={onClose} wide>
+      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-[#C5A059] mb-1">Nome Dinastia *</label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="es. Casa Voss"
               className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
             />
           </div>
+          <div>
+            <label className="block text-[#C5A059] mb-1">Rogue Trader Primus *</label>
+            <input
+              required
+              value={primus}
+              onChange={(e) => setPrimus(e.target.value)}
+              placeholder="es. Lady Helena Voss"
+              className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
+            />
+          </div>
+          <div>
+            <label className="block text-[#C5A059] mb-1">Affiliazione *</label>
+            <select
+              value={affiliation}
+              onChange={(e) => setAffiliation(e.target.value)}
+              className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
+            >
+              <option value="Lealista">Lealista</option>
+              <option value="Traditore">Traditore</option>
+              <option value="Neutrale">Neutrale</option>
+            </select>
+          </div>
+        </div>
 
-          <div className="p-3.5 rounded-lg bg-[#101318] border border-[#C5A059]/35 space-y-3">
-            <div className="flex items-center gap-1.5 text-[#E6C987] font-imperial text-sm">
-              <MapPin className="w-4 h-4 text-[#C5A059]" />
-              Punto di Partenza sulla Mappa Stellare
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-[#C5A059] mb-1">Nave Ammiraglia</label>
+            <input
+              value={flagship}
+              onChange={(e) => setFlagship(e.target.value)}
+              placeholder="es. Incrociatore Auctoritas"
+              className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
+            />
+          </div>
+          <div>
+            <label className="block text-[#C5A059] mb-1">Motto Dinastico</label>
+            <input
+              value={motto}
+              onChange={(e) => setMotto(e.target.value)}
+              placeholder="es. Per Astra et Bellum"
+              className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
+            />
+          </div>
+          <div>
+            <label className="block text-[#C5A059] mb-1">Colore & Emblema</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={color}
+                onChange={(e) => setColor(e.target.value)}
+                className="w-9 h-9 bg-transparent border-0 cursor-pointer shrink-0"
+              />
+              <select
+                value={emblemId}
+                onChange={(e) => setEmblemId(e.target.value)}
+                className="flex-1 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-2 text-[#E6E0D4]"
+              >
+                {EMBLEM_LIBRARY.map((em) => (
+                  <option key={em.id} value={em.id}>
+                    {em.label}
+                  </option>
+                ))}
+              </select>
             </div>
+          </div>
+        </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setStartMode('from_wiki')}
-                className={`p-2.5 rounded border text-left ${
-                  startMode === 'from_wiki'
-                    ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]'
-                    : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'
-                }`}
-              >
-                <div className="font-semibold">A) Da Testo Wiki</div>
-                <div className="text-[10px] opacity-80">Usa un luogo estratto dal tuo background</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setStartMode('ai_map_pick')}
-                className={`p-2.5 rounded border text-left ${
-                  startMode === 'ai_map_pick'
-                    ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]'
-                    : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'
-                }`}
-              >
-                <div className="font-semibold">B) Consigliato da IA</div>
-                <div className="text-[10px] opacity-80">Scegli tra i nodi liberi sulla mappa attuale</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setStartMode('ai_new_node')}
-                className={`p-2.5 rounded border text-left ${
-                  startMode === 'ai_new_node'
-                    ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]'
-                    : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'
-                }`}
-              >
-                <div className="font-semibold">C) Nuovo Nodo IA</div>
-                <div className="text-[10px] opacity-80">Genera un nuovo avamposto sulla mappa</div>
-              </button>
-            </div>
+        <div>
+          <label className="block text-[#C5A059] mb-1">
+            Panoramica / Testo Wiki Dinastia (incolla pure un testo lungo: l'IA individuerà i luoghi)
+          </label>
+          <textarea
+            rows={4}
+            value={wikiText}
+            onChange={(e) => setWikiText(e.target.value)}
+            placeholder="es. La flotta partì dall'asteroide-fortezza di Saxum Iuramenti verso la Coronid Prohibition Zone..."
+            className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
+          />
+        </div>
 
-            {startMode === 'from_wiki' && (
-              <div className="space-y-2">
-                {extractedWikiLocations.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[#9CA3AF]">Luoghi rilevati nel testo:</span>
-                    {extractedWikiLocations.map((loc) => (
-                      <button
-                        key={loc}
-                        type="button"
-                        onClick={() => setCustomStartNodeName(loc)}
-                        className="px-2 py-0.5 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[11px] text-[#E6C987]"
-                      >
-                        {loc}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    value={customStartNodeName}
-                    onChange={(e) => setCustomStartNodeName(e.target.value)}
-                    placeholder="Nome nodo tratto dalla Wiki (es. Saxum Iuramenti)"
-                    className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"
-                  />
-                  <select
-                    value={customStartNodeCategory}
-                    onChange={(e) => setCustomStartNodeCategory(e.target.value)}
-                    className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]"
-                  >
-                    {NODE_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
+        <div className="p-3.5 rounded-lg bg-[#101318] border border-[#C5A059]/35 space-y-3">
+          <div className="flex items-center gap-1.5 text-[#E6C987] font-imperial text-sm">
+            <MapPin className="w-4 h-4 text-[#C5A059]" />
+            Punto di Partenza sulla Mappa Stellare
+          </div>
 
-            {startMode === 'ai_map_pick' && (
-              <div className="space-y-2">
-                <p className="text-[11px] text-[#9CA3AF]">
-                  L&apos;Archivista IA suggerisce i nodi con il maggior numero di sub-unità attualmente libere:
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {aiRecommendedNodes.map((n) => (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => setStartMode('from_wiki')}
+              className={`p-2.5 rounded border text-left ${
+                startMode === 'from_wiki'
+                  ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]'
+                  : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'
+              }`}
+            >
+              <div className="font-semibold">A) Da Testo Wiki</div>
+              <div className="text-[10px] opacity-80">Usa un luogo estratto dal tuo background</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStartMode('ai_map_pick')}
+              className={`p-2.5 rounded border text-left ${
+                startMode === 'ai_map_pick'
+                  ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]'
+                  : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'
+              }`}
+            >
+              <div className="font-semibold">B) Consigliato da IA</div>
+              <div className="text-[10px] opacity-80">Scegli tra i nodi liberi sulla mappa attuale</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStartMode('ai_new_node')}
+              className={`p-2.5 rounded border text-left ${
+                startMode === 'ai_new_node'
+                  ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]'
+                  : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'
+              }`}
+            >
+              <div className="font-semibold">C) Nuovo Nodo IA</div>
+              <div className="text-[10px] opacity-80">Genera un nuovo avamposto sulla mappa</div>
+            </button>
+          </div>
+
+          {startMode === 'from_wiki' && (
+            <div className="space-y-2">
+              {extractedWikiLocations.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-[#9CA3AF]">Luoghi rilevati nel testo:</span>
+                  {extractedWikiLocations.map((loc) => (
                     <button
-                      key={n.id}
+                      key={loc}
                       type="button"
-                      onClick={() => setSelectedMapNodeId(n.id)}
-                      className={`p-2 rounded border text-left ${
-                        selectedMapNodeId === n.id
-                          ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]'
-                          : 'bg-[#161920] border-[#C5A059]/20 text-[#D1C9BA]'
-                      }`}
+                      onClick={() => setCustomStartNodeName(loc)}
+                      className="px-2 py-0.5 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[11px] text-[#E6C987]"
                     >
-                      <div className="font-semibold truncate">{n.name}</div>
-                      <div className="text-[10px] text-[#9CA3AF]">{n.neutralCount} sub-unità libere</div>
+                      {loc}
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
-
-            {startMode === 'ai_new_node' && (
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   value={customStartNodeName}
                   onChange={(e) => setCustomStartNodeName(e.target.value)}
-                  placeholder="Lascia vuoto per nome generato da IA..."
+                  placeholder="Nome nodo tratto dalla Wiki (es. Saxum Iuramenti)"
                   className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"
                 />
                 <select
@@ -4562,249 +3917,104 @@ function DynastyWizardModal({ data, onClose, onCreate, showToast }) {
                   ))}
                 </select>
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
-          <div className="p-3.5 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2.5">
-            <div className="text-[#E6C987] font-semibold">Prima Sottofazione Aggregata (opzionale)</div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {startMode === 'ai_map_pick' && (
+            <div className="space-y-2">
+              <p className="text-[11px] text-[#9CA3AF]">
+                L'Archivista IA suggerisce i nodi con il maggior numero di sub-unità attualmente libere:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {aiRecommendedNodes.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => setSelectedMapNodeId(n.id)}
+                    className={`p-2 rounded border text-left ${
+                      selectedMapNodeId === n.id
+                        ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]'
+                        : 'bg-[#161920] border-[#C5A059]/20 text-[#D1C9BA]'
+                    }`}
+                  >
+                    <div className="font-semibold truncate">{n.name}</div>
+                    <div className="text-[10px] text-[#9CA3AF]">{n.neutralCount} sub-unità libere</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {startMode === 'ai_new_node' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
-                value={sfName}
-                onChange={(e) => setSfName(e.target.value)}
-                placeholder="Nome reparto (es. Dusk Raiders)"
+                value={customStartNodeName}
+                onChange={(e) => setCustomStartNodeName(e.target.value)}
+                placeholder="Lascia vuoto per nome generato da IA..."
                 className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"
               />
               <select
-                value={sfCategory}
-                onChange={(e) => {
-                  setSfCategory(e.target.value);
-                  if (e.target.value) setSfEmblemId(suggestEmblemId(e.target.value));
-                }}
+                value={customStartNodeCategory}
+                onChange={(e) => setCustomStartNodeCategory(e.target.value)}
                 className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]"
               >
-                <option value="">— Seleziona categoria —</option>
-                {SUBFACTION_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
+                {NODE_CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
                   </option>
                 ))}
               </select>
-              <div className="flex items-center gap-2">
-                <HeraldryEmblemSVG emblemId={sfEmblemId} color={color} className="w-8 h-8 shrink-0" />
-                <select
-                  value={sfEmblemId}
-                  onChange={(e) => setSfEmblemId(e.target.value)}
-                  className="flex-1 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]"
-                >
-                  {EMBLEM_LIBRARY.map((em) => (
-                    <option key={em.id} value={em.id}>
-                      {em.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
             </div>
-          </div>
+          )}
+        </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handleWikifyAndReview}
-              className="flex-1 py-2.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/60 text-[#E6C987] font-semibold"
+        <div className="p-3.5 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2.5">
+          <div className="text-[#E6C987] font-semibold">Prima Sottofazione Aggregata (opzionale)</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select
+              value={sfCategory}
+              onChange={(e) => {
+                setSfCategory(e.target.value);
+                setSfEmblemId(suggestEmblemId(e.target.value));
+              }}
+              className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]"
             >
-              Wikipeizza &amp; Revisiona Dati
-            </button>
-            <button
-              type="submit"
-              className="flex-1 py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold"
-            >
-              Crea Dinastia &amp; Aggiorna Mappa
-            </button>
-          </div>
-        </form>
-      ) : (
-        <div className="space-y-4 text-xs">
-          <p className="text-[#9CA3AF]">
-            Verifica e correggi tramite menu a tendina i dati estratti dalla wikipizzazione prima di approvare la creazione della Dinastia.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded bg-[#101318] border border-[#C5A059]/25">
-            <div>
-              <label className="block text-[#C5A059] mb-1">Dinastia</label>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"
-              />
-            </div>
-            <div>
-              <label className="block text-[#C5A059] mb-1">Primus</label>
-              <input
-                value={primus}
-                onChange={(e) => setPrimus(e.target.value)}
-                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"
-              />
-            </div>
-            <div>
-              <label className="block text-[#C5A059] mb-1">Affiliazione</label>
+              {SUBFACTION_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <input
+              value={sfName}
+              onChange={(e) => setSfName(e.target.value)}
+              placeholder="Nome reparto (es. Luna Wolves)"
+              className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"
+            />
+            <div className="flex items-center gap-2">
+              <HeraldryEmblemSVG emblemId={sfEmblemId} color={color} className="w-8 h-8 shrink-0" />
               <select
-                value={affiliation}
-                onChange={(e) => setAffiliation(e.target.value)}
-                className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"
+                value={sfEmblemId}
+                onChange={(e) => setSfEmblemId(e.target.value)}
+                className="flex-1 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]"
               >
-                <option value="Lealista">Lealista</option>
-                <option value="Traditore">Traditore</option>
-                <option value="Neutrale">Neutrale</option>
+                {EMBLEM_LIBRARY.map((em) => (
+                  <option key={em.id} value={em.id}>
+                    {em.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
-
-          <div className="p-3 rounded bg-[#101318] border border-[#C5A059]/25 space-y-2">
-            <div className="font-semibold text-[#E6C987]">
-              Sottofazioni Rilevate ({reviewSubfactions.length})
-            </div>
-            {reviewSubfactions.length === 0 ? (
-              <p className="text-[#6B7280] italic">Nessuna sottofazione rilevata.</p>
-            ) : (
-              reviewSubfactions.map((sf, idx) => (
-                <div key={sf.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-[#161920] p-2 rounded">
-                  <input
-                    value={sf.name}
-                    onChange={(e) =>
-                      setReviewSubfactions((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
-                      )
-                    }
-                    className="sm:col-span-5 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1 text-[#E6E0D4]"
-                  />
-                  <select
-                    value={sf.category}
-                    onChange={(e) =>
-                      setReviewSubfactions((prev) =>
-                        prev.map((item, i) =>
-                          i === idx
-                            ? { ...item, category: e.target.value, emblemId: suggestEmblemId(e.target.value) }
-                            : item
-                        )
-                      )
-                    }
-                    className="sm:col-span-6 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1 text-[#E6E0D4]"
-                  >
-                    {SUBFACTION_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setReviewSubfactions((prev) => prev.filter((_, i) => i !== idx))}
-                    className="sm:col-span-1 text-red-300 hover:text-red-200 flex justify-center"
-                    title="Rimuovi sottofazione"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="p-3 rounded bg-[#101318] border border-[#C5A059]/25 space-y-2">
-            <div className="font-semibold text-[#E6C987]">
-              Personaggi &amp; Unità Rilevati ({reviewEntities.length})
-            </div>
-            {reviewEntities.length === 0 ? (
-              <p className="text-[#6B7280] italic">Nessun personaggio o unità estratto.</p>
-            ) : (
-              reviewEntities.map((ent, idx) => (
-                <div key={ent.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-[#161920] p-2 rounded">
-                  <input
-                    value={ent.name}
-                    onChange={(e) =>
-                      setReviewEntities((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
-                      )
-                    }
-                    className="sm:col-span-4 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1 text-[#E6E0D4]"
-                  />
-                  <input
-                    value={ent.role}
-                    onChange={(e) =>
-                      setReviewEntities((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, role: e.target.value } : item))
-                      )
-                    }
-                    className="sm:col-span-4 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1 text-[#E6E0D4]"
-                  />
-                  <select
-                    value={ent.kind || 'character'}
-                    onChange={(e) =>
-                      setReviewEntities((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, kind: e.target.value } : item))
-                      )
-                    }
-                    className="sm:col-span-2 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1 text-[#E6E0D4]"
-                  >
-                    <option value="character">Personaggio</option>
-                    <option value="unit">Unità</option>
-                  </select>
-                  <select
-                    value={ent.status || 'Attivo'}
-                    onChange={(e) =>
-                      setReviewEntities((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, status: e.target.value } : item))
-                      )
-                    }
-                    className="sm:col-span-1 bg-[#0F1115] border border-[#C5A059]/30 rounded px-1 py-1 text-[#E6E0D4]"
-                  >
-                    {CHARACTER_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setReviewEntities((prev) => prev.filter((_, i) => i !== idx))}
-                    className="sm:col-span-1 text-red-300 hover:text-red-200 flex justify-center"
-                    title="Rimuovi voce"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="p-3 rounded bg-[#101318] border border-[#C5A059]/25 space-y-1.5">
-            <div className="font-semibold text-[#E6C987]">
-              Sezioni Enciclopediche Pronte ({reviewSections.length})
-            </div>
-            {reviewSections.map((sec, idx) => (
-              <div key={idx} className="text-[11px] text-[#D1C9BA]">
-                • <span className="text-[#F3DFB1] font-medium">{sec.title}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setStep('edit')}
-              className="px-4 py-2.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/40 text-[#E6C987] font-semibold"
-            >
-              ← Torna al Testo
-            </button>
-            <button
-              type="button"
-              onClick={finalizeCreation}
-              className="flex-1 py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold"
-            >
-              Approva &amp; Crea Dinastia
-            </button>
-          </div>
         </div>
-      )}
+
+        <button
+          type="submit"
+          className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold"
+        >
+          Crea Dinastia & Aggiorna Mappa
+        </button>
+      </form>
     </ModalWrapper>
   );
 }
@@ -5012,7 +4222,7 @@ function AddCharacterModal({ kind, dynasty, onClose, onAdd }) {
           type="submit"
           className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold"
         >
-          Salva nell&apos;Ordine di Battaglia
+          Salva nell'Ordine di Battaglia
         </button>
       </form>
     </ModalWrapper>
@@ -5112,7 +4322,7 @@ function BattleWizardModal({ data, onClose, onCreate }) {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder='es. Assalto allo Space Hulk Ferrum Maledictum'
+              placeholder="es. Assalto allo Space Hulk Ferrum Maledictum"
               className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]"
             />
           </div>
@@ -5253,7 +4463,7 @@ function BattleWizardModal({ data, onClose, onCreate }) {
 
         {data.characters.length > 0 && (
           <div>
-            <label className="block text-[#C5A059] mb-1">Personaggi &amp; Unità Presenti</label>
+            <label className="block text-[#C5A059] mb-1">Personaggi & Unità Presenti</label>
             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded bg-[#0F1115] border border-[#C5A059]/20">
               {data.characters.map((c) => {
                 const sel = selectedCharIds.includes(c.id);
@@ -5307,7 +4517,7 @@ function BattleWizardModal({ data, onClose, onCreate }) {
           type="submit"
           className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold"
         >
-          Genera &amp; Archivia Cronaca Wiki
+          Genera & Archivia Cronaca Wiki
         </button>
       </form>
     </ModalWrapper>
