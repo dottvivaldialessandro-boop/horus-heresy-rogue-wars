@@ -1181,9 +1181,7 @@ export default function App() {
     isSupabaseConfigured ? null : { role: 'admin', label: 'Admin (Locale)' }
   );
   const [bootLoading, setBootLoading] = useState(isSupabaseConfigured);
-  const [logoSrcIndex, setLogoSrcIndex] = useState(0);
-  const logoCandidates = ['/logo.png', '/logo.jpg', '/logo.jpeg', '/logo.webp'];
-  const logoFailed = logoSrcIndex >= logoCandidates.length;
+  const [customLogoLoaded, setCustomLogoLoaded] = useState(false);
   const hasLoadedRemoteRef = useRef(!isSupabaseConfigured);
 
   const role = session?.role || 'guest';
@@ -1398,17 +1396,47 @@ export default function App() {
       <header className="sticky top-0 z-40 bg-[#12151B]/95 backdrop-blur-md border-b border-[#C5A059]/30">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-[#1A1E27] border border-[#C5A059]/60 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
-              {!logoFailed ? (
-                <img
-                  src={logoCandidates[logoSrcIndex]}
-                  alt="Horus Heresy: Rogue Wars"
-                  onError={() => setLogoSrcIndex((i) => i + 1)}
-                  className="w-full h-full object-contain p-0.5"
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-[#1A1E27] border border-[#C5A059]/60 flex items-center justify-center shrink-0 overflow-hidden shadow-inner relative">
+              {/* Emblema SVG sempre presente (zero rischio 404); sovrascritto se /logo.png esiste */}
+              <svg viewBox="0 0 64 64" className="w-full h-full p-0.5" fill="none">
+                <polygon
+                  points="20,4 44,4 60,20 60,44 44,60 20,60 4,44 4,20"
+                  fill="#151820"
+                  stroke="#C5A059"
+                  strokeWidth="2.4"
                 />
-              ) : (
-                <HeraldryEmblemSVG emblemId="rogue_trader" color="#C5A059" className="w-8 h-8" />
-              )}
+                <circle cx="32" cy="32" r="21" fill="#5E1414" stroke="#C5A059" strokeWidth="1.6" />
+                <circle cx="32" cy="32" r="15.5" fill="#101319" stroke="#D8B467" strokeWidth="1.2" />
+                {/* Punte della rosa dei venti */}
+                <path d="M32 7L35 29L32 32L29 29Z" fill="#C5A059" />
+                <path d="M32 57L35 35L32 32L29 35Z" fill="#C5A059" />
+                <path d="M7 32L29 29L32 32L29 35Z" fill="#C5A059" />
+                <path d="M57 32L35 29L32 32L35 35Z" fill="#C5A059" />
+                {/* Ali stilizzate */}
+                <path
+                  d="M25 31C20 25 13 24 9 27C13 28 16 30 18 33C14 33 11 34 9 36C13 36 18 36 25 34"
+                  fill="#E6C987"
+                />
+                <path
+                  d="M39 31C44 25 51 24 55 27C51 28 48 30 46 33C50 33 53 34 55 36C51 36 46 36 39 34"
+                  fill="#E6C987"
+                />
+                {/* Teschio centrale */}
+                <circle cx="32" cy="31" r="6.2" fill="#E6C987" stroke="#101319" strokeWidth="1" />
+                <rect x="29.3" y="35.5" width="5.4" height="4.2" rx="1" fill="#E6C987" />
+                <circle cx="29.8" cy="30.5" r="1.4" fill="#101319" />
+                <circle cx="34.2" cy="30.5" r="1.4" fill="#101319" />
+                <path d="M32 32.2L31 34.2H33Z" fill="#101319" />
+              </svg>
+              <img
+                src="/logo.png"
+                alt="Horus Heresy: Rogue Wars"
+                onLoad={() => setCustomLogoLoaded(true)}
+                onError={() => setCustomLogoLoaded(false)}
+                className={`absolute inset-0 w-full h-full object-contain p-0.5 ${
+                  customLogoLoaded ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+              />
             </div>
             <div className="min-w-0">
               <h1 className="font-imperial text-sm sm:text-lg font-bold tracking-wider text-[#E6C987] truncate">
@@ -2428,6 +2456,7 @@ function WikiSection({
       {dynasty && (
         <div ref={detailRef} className="lg:col-span-9 bg-[#161920] border border-[#C5A059]/30 rounded-lg p-4 sm:p-7">
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            {/* CONTENUTO WIKI */}
             <div className="xl:col-span-8 space-y-6">
               <div className="border-b border-[#C5A059]/30 pb-4">
                 <span className="font-mono-imp text-[10px] text-[#C5A059] uppercase tracking-widest">
@@ -2437,20 +2466,41 @@ function WikiSection({
                 {dynasty.motto && <p className="font-imperial italic text-sm text-[#C5A059] mt-1">«{dynasty.motto}»</p>}
               </div>
 
-              <div className="text-sm text-[#D8D1C4] leading-relaxed">
-                <WikiText text={dynasty.overview} entities={allEntities} onNavigate={onNavigate} />
+              <div className="space-y-3 text-sm text-[#D8D1C4] leading-relaxed">
+                {(dynasty.overview || '')
+                  .split(/\n{2,}/)
+                  .map((p) => p.trim())
+                  .filter(Boolean)
+                  .map((para, pIdx) => (
+                    <p key={pIdx} className="leading-relaxed">
+                      <WikiText text={para} entities={allEntities} onNavigate={onNavigate} />
+                    </p>
+                  ))}
               </div>
 
-              {(dynasty.sections || []).map((sec, idx) => (
-                <div key={idx} className="space-y-2">
-                  <h3 className="font-imperial text-lg text-[#E6C987] border-b border-[#C5A059]/20 pb-1">
-                    {sec.title}
-                  </h3>
-                  <p className="text-sm text-[#D1C9BA] leading-relaxed whitespace-pre-line">
-                    <WikiText text={sec.content} entities={allEntities} onNavigate={onNavigate} />
-                  </p>
-                </div>
-              ))}
+              {(dynasty.sections || []).map((sec, idx) => {
+                const secTitle = /^(?:[IVX]+\.\s|Sezione\s)/i.test(sec.title || '')
+                  ? sec.title
+                  : `${['I', 'II', 'III', 'IV', 'V', 'VI'][idx] || idx + 1}. ${sec.title || 'Cronache'}`;
+                const secParagraphs = String(sec.content || '')
+                  .split(/\n{2,}/)
+                  .map((p) => p.trim())
+                  .filter(Boolean);
+                return (
+                  <div key={idx} className="space-y-2.5 pt-1">
+                    <h3 className="font-imperial text-lg text-[#E6C987] border-b border-[#C5A059]/20 pb-1">
+                      {secTitle}
+                    </h3>
+                    <div className="space-y-2.5">
+                      {secParagraphs.map((para, pIdx) => (
+                        <p key={pIdx} className="text-sm text-[#D1C9BA] leading-relaxed">
+                          <WikiText text={para} entities={allEntities} onNavigate={onNavigate} />
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
 
               <div className="space-y-2.5 pt-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3891,6 +3941,9 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
   const [color, setColor] = useState('#C5A059');
   const [emblemId, setEmblemId] = useState('rogue_trader');
   const [wikiText, setWikiText] = useState('');
+  const [parsedSections, setParsedSections] = useState(null);
+  const [wikifying, setWikifying] = useState(false);
+  const [wikifyNote, setWikifyNote] = useState('');
 
   const [sfCategory, setSfCategory] = useState(SUBFACTION_CATEGORIES[0]);
   const [sfName, setSfName] = useState('');
@@ -3911,24 +3964,205 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
     return scored.sort((a, b) => b.neutralCount - a.neutralCount).slice(0, 3);
   }, [data.nodes]);
 
+  const buildStructuredSectionsFromRaw = (rawText, dynTitle, primusName, aff) => {
+    const clean = String(rawText || '').trim();
+    if (!clean) {
+      return {
+        overview: `${dynTitle} è una dinastia di Rogue Trader guidata da ${primusName}, schierata sul fronte ${aff} nella Coronid Prohibition Zone.`,
+        sections: []
+      };
+    }
+
+    // Se il testo contiene già intestazioni numerate in numeri romani (es. "I. Titolo")
+    const romanMatches = [...clean.matchAll(/(?:^|\n)\s*([IVX]+\.\s+[^\n]+)\n+([\s\S]*?)(?=(?:\n\s*[IVX]+\.\s+[^\n]+)|$)/g)];
+    if (romanMatches.length > 0) {
+      const firstRomanIdx = clean.search(/(?:^|\n)\s*[IVX]+\.\s+/);
+      const intro = firstRomanIdx > 0 ? clean.slice(0, firstRomanIdx).trim() : '';
+      const secs = romanMatches.map((m) => ({
+        title: m[1].trim(),
+        content: m[2].trim()
+      }));
+      return {
+        overview:
+          intro ||
+          `${dynTitle} è una dinastia di Rogue Trader guidata da ${primusName}, attiva nella Coronid Prohibition Zone (${aff}).`,
+        sections: secs
+      };
+    }
+
+    // Altrimenti suddivide per paragrafi o frasi in sezioni enciclopediche ordinate
+    let chunks = clean
+      .split(/\n{2,}|\r\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    if (chunks.length <= 1 && clean.length > 260) {
+      const sentences = clean.match(/[^.!?]+[.!?]+(?:\s|$)/g) || [clean];
+      chunks = [];
+      for (let i = 0; i < sentences.length; i += 2) {
+        const block = sentences
+          .slice(i, i + 2)
+          .join(' ')
+          .trim();
+        if (block) chunks.push(block);
+      }
+    }
+
+    const overview = chunks[0] || clean;
+    const rest = chunks.slice(1);
+    const defaultTitles = [
+      'I. Origini, Warrant e Dottrina',
+      'II. Campagne e Presenza nel Settore',
+      'III. Forze Aggregate e Assetto Bellico',
+      'IV. Cronache Recenti'
+    ];
+
+    const sections = [];
+    if (rest.length === 1) {
+      sections.push({ title: defaultTitles[0], content: rest[0] });
+    } else if (rest.length > 1) {
+      const mid = Math.ceil(rest.length / 2);
+      const partA = rest.slice(0, mid).join('\n\n');
+      const partB = rest.slice(mid).join('\n\n');
+      sections.push({ title: defaultTitles[0], content: partA });
+      if (partB) sections.push({ title: defaultTitles[1], content: partB });
+    }
+
+    return { overview, sections };
+  };
+
+  const handleWikifyAndAutofill = async () => {
+    const raw = wikiText.trim();
+    if (!raw) {
+      setWikifyNote('Inserisci o incolla prima il testo di background della dinastia.');
+      return;
+    }
+
+    setWikifying(true);
+    setWikifyNote('');
+
+    const aiResponse = await callArchivistAI(
+      'dynasty_wikify_autofill',
+      `Analizza il seguente testo di lore e restituisci SOLO un oggetto JSON valido (senza markdown \`\`\`json) con questa struttura esatta:
+{
+  "name": "Nome Dinastia se deducibile, altrimenti stringa vuota",
+  "primus": "Nome del Rogue Trader Primus se deducibile, altrimenti stringa vuota",
+  "affiliation": "Lealista" | "Traditore" | "Neutrale",
+  "flagship": "Nome nave ammiraglia se citata, altrimenti stringa vuota",
+  "motto": "Motto se citato, altrimenti stringa vuota",
+  "startingLocation": "Nome del principale pianeta/asteroide/stazione citato se presente, altrimenti stringa vuota",
+  "subfactionName": "Nome di eventuale legione/coorte/casata alleata citata, altrimenti stringa vuota",
+  "subfactionCategory": "Una delle categorie Horus Heresy se presente, altrimenti stringa vuota",
+  "overview": "Paragrafo introduttivo enciclopedico (3-4 righe) in stile Lexicanum / Horus Heresy Black Books",
+  "sections": [
+    { "title": "I. ...", "content": "Testo impaginato in paragrafi separati da doppia invio" },
+    { "title": "II. ...", "content": "Testo impaginato in paragrafi separati da doppia invio" }
+  ]
+}
+
+TESTO DA WIKIPEIZZARE:
+${raw}`,
+      {
+        existingNodes: data.nodes.map((n) => n.name),
+        categories: SUBFACTION_CATEGORIES
+      }
+    );
+
+    let parsedJson = null;
+    if (aiResponse) {
+      try {
+        const cleaned = aiResponse.replace(/```json|```/gi, '').trim();
+        const startObj = cleaned.indexOf('{');
+        const endObj = cleaned.lastIndexOf('}');
+        if (startObj !== -1 && endObj !== -1) {
+          parsedJson = JSON.parse(cleaned.slice(startObj, endObj + 1));
+        }
+      } catch {
+        parsedJson = null;
+      }
+    }
+
+    if (parsedJson) {
+      const nextName = parsedJson.name?.trim() || name;
+      const nextPrimus = parsedJson.primus?.trim() || primus;
+      const nextAff = ['Lealista', 'Traditore', 'Neutrale'].includes(parsedJson.affiliation)
+        ? parsedJson.affiliation
+        : affiliation;
+
+      if (parsedJson.name?.trim()) setName(parsedJson.name.trim());
+      if (parsedJson.primus?.trim()) setPrimus(parsedJson.primus.trim());
+      if (['Lealista', 'Traditore', 'Neutrale'].includes(parsedJson.affiliation)) {
+        setAffiliation(parsedJson.affiliation);
+      }
+      if (parsedJson.flagship?.trim()) setFlagship(parsedJson.flagship.trim());
+      if (parsedJson.motto?.trim()) setMotto(parsedJson.motto.trim());
+
+      if (parsedJson.startingLocation?.trim()) {
+        setStartMode('from_wiki');
+        setCustomStartNodeName(parsedJson.startingLocation.trim());
+      }
+
+      if (parsedJson.subfactionName?.trim()) {
+        setSfName(parsedJson.subfactionName.trim());
+        const matchedCat =
+          SUBFACTION_CATEGORIES.find((c) =>
+            c.toLowerCase().includes(String(parsedJson.subfactionCategory || '').toLowerCase().slice(0, 12))
+          ) || SUBFACTION_CATEGORIES.find((c) =>
+            parsedJson.subfactionName.toLowerCase().includes(c.split('—').pop()?.trim().toLowerCase().slice(0, 8) || 'zzz')
+          );
+        const chosenCat = matchedCat || sfCategory;
+        setSfCategory(chosenCat);
+        setSfEmblemId(suggestEmblemId(`${chosenCat} ${parsedJson.subfactionName}`));
+      }
+
+      const secs = Array.isArray(parsedJson.sections)
+        ? parsedJson.sections
+            .filter((s) => s && (s.title || s.content))
+            .map((s, idx) => ({
+              title:
+                s.title && /^[IVX]+\./.test(s.title.trim())
+                  ? s.title.trim()
+                  : `${['I', 'II', 'III', 'IV'][idx] || idx + 1}. ${s.title || 'Cronache'}`,
+              content: String(s.content || '').trim()
+            }))
+        : [];
+
+      const fallbackStruct = buildStructuredSectionsFromRaw(raw, nextName || 'La Dinastia', nextPrimus || 'Il Primus', nextAff);
+      setParsedSections({
+        overview: parsedJson.overview?.trim() || fallbackStruct.overview,
+        sections: secs.length ? secs : fallbackStruct.sections
+      });
+      setWikifyNote('Testo wikipeizzato in stile Lexicanum e campi compilati dall\'Archivista IA.');
+    } else {
+      // Fallback strutturato locale plug & play quando l'endpoint IA non è attivo o non restituisce JSON
+      const fallbackStruct = buildStructuredSectionsFromRaw(
+        raw,
+        name.trim() || 'Nuova Dinastia',
+        primus.trim() || 'Rogue Trader Primus',
+        affiliation
+      );
+      if (!customStartNodeName.trim() && extractedWikiLocations[0]) {
+        setStartMode('from_wiki');
+        setCustomStartNodeName(extractedWikiLocations[0]);
+      }
+      setParsedSections(fallbackStruct);
+      setWikifyNote('Testo impaginato in sezioni Wiki numerate e campi estratti automaticamente.');
+    }
+
+    setWikifying(false);
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim() || !primus.trim()) return;
 
     const dynId = `dyn-${Date.now()}`;
-    const paragraphs = wikiText
-      .split(/\n+/)
-      .map((p) => p.trim())
-      .filter(Boolean);
+    const structured =
+      parsedSections ||
+      buildStructuredSectionsFromRaw(wikiText, name.trim(), primus.trim(), affiliation);
 
-    const overview =
-      paragraphs[0] ||
-      `${name.trim()} è una dinastia di Rogue Trader guidata da ${primus.trim()}, schierata sul fronte ${affiliation} nella Coronid Prohibition Zone.`;
-
-    const sections =
-      paragraphs.length > 1
-        ? [{ title: 'I. Cronache e Background Dinastico', content: paragraphs.slice(1).join('\n\n') }]
-        : [];
+    const overview = structured.overview;
+    const sections = structured.sections;
 
     const subfactions = sfName.trim()
       ? [
@@ -4025,6 +4259,49 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
   return (
     <ModalWrapper title="Wizard Nuova Dinastia (Rogue Trader Primus)" onClose={onClose} wide>
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        {/* BLOCCO PLUG & PLAY: INCOLLA TESTO -> WIKIPEIZZA & COMPILA CAMPI */}
+        <div className="p-3.5 rounded-lg bg-[#101318] border border-[#C5A059]/45 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="font-imperial text-sm text-[#E6C987]">
+              1. Inserisci il Testo &amp; Wikipeizza in un Clic
+            </label>
+            <button
+              type="button"
+              disabled={wikifying}
+              onClick={handleWikifyAndAutofill}
+              className="px-3 py-1.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-50 text-[#0F1115] text-xs font-semibold flex items-center gap-1.5"
+            >
+              {wikifying ? <Loader2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+              {wikifying ? 'Elaborazione IA...' : 'Wikipeizza & Compila Campi'}
+            </button>
+          </div>
+          <textarea
+            rows={5}
+            value={wikiText}
+            onChange={(e) => {
+              setWikiText(e.target.value);
+              if (parsedSections) setParsedSections(null);
+            }}
+            placeholder="Incolla qui l'intero testo narrativo o di background della dinastia: clicca 'Wikipeizza & Compila Campi' per impaginarlo in stile Wiki e compilare automaticamente i campi sottostanti..."
+            className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4] leading-relaxed"
+          />
+          {wikifyNote && <p className="text-[11px] text-[#E6C987]">{wikifyNote}</p>}
+          {parsedSections && (
+            <div className="p-3 rounded bg-[#161920] border border-[#C5A059]/25 space-y-2 max-h-44 overflow-y-auto">
+              <div className="font-mono-imp text-[10px] uppercase tracking-wider text-[#C5A059]">
+                Anteprima Impaginazione Wiki Generata
+              </div>
+              <p className="text-[11px] text-[#D8D1C4] leading-relaxed">{parsedSections.overview}</p>
+              {parsedSections.sections.map((s, i) => (
+                <div key={i} className="pt-1 border-t border-[#C5A059]/15">
+                  <div className="font-imperial text-xs text-[#E6C987]">{s.title}</div>
+                  <p className="text-[11px] text-[#B8B0A2] whitespace-pre-line leading-relaxed mt-0.5">{s.content}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-[#C5A059] mb-1">Nome Dinastia *</label>
