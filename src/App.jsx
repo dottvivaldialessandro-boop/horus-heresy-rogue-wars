@@ -1090,6 +1090,64 @@ function findNearestNodeIds(x, y, existingNodes, count = 2) {
     .map((n) => n.id);
 }
 
+// Catalogo cartografico ispirato alla lore della Coronid Prohibition Zone / Coronid Deeps & Lexicanum
+const LORE_NODE_CATALOG = {
+  space_hulk_colossal: [
+    { name: 'Hulk "Mortus Ferrum"', zone: 'Correnti di Manachea', desc: 'Agglomerato colossale di chiglie della Grande Crociata, cisterne di prometio e frammenti di stazioni orbitali saldati dal Warp.' },
+    { name: 'Hulk "Sanguis Abyssalis"', zone: 'Profondità di Coronid', desc: 'Relitto titanico derivato da antiche flotte d\'assalto; i suoi corridoi celano reliquie sigillate e paratie corrose dal vuoto.' },
+    { name: 'Hulk "Rex Tenebrarum"', zone: 'Margine di Orhlacc', desc: 'Immane massa navale alla deriva, teatro di abbordaggi disperati e imboscate nel buio tra i sistemi.' }
+  ],
+  space_hulk_major: [
+    { name: 'Hulk "Reliquia Caelestis"', zone: 'Zona Proibita Interna', desc: 'Fuso di incrociatori e navi trasporto con reliquiari di bordo ancora integri e camere reattore instabili.' },
+    { name: 'Hulk "Vespera Obscura"', zone: 'Rotta del Cordone', desc: 'Vascello-relitto emerso dalle correnti proibite con ponti d\'attracco parzialmente pressurizzati.' },
+    { name: 'Hulk "Ferro di Mezoa"', zone: 'Settore Cyclops', desc: 'Insieme di scafi mercantili e fregate d\'interdizione legato alle rotte contese del settore.' }
+  ],
+  space_hulk_minor: [
+    { name: 'Hulk "Scintilla Errante"', zone: 'Margine Interno', desc: 'Frammento navale compatto ma ricco di registri astropatici e componenti di navigazione.' },
+    { name: 'Hulk "Falx Vigilantis"', zone: 'Cordone Esterno', desc: 'Relitto d\'intercettore e navetta d\'assalto alla deriva lungo le linee di pattuglia.' }
+  ],
+  forge_world: [
+    { name: 'Orhlacc Secundus', zone: 'Margine Cyclops', desc: 'Avamposto forgia e raffineria automatizzata legato alle antiche rotte del Mechanicum nel settore.' },
+    { name: 'Mezoa Minoris', zone: 'Profondità di Coronid', desc: 'Fonderia orbitale e bacino di colata esposto alle maree della Zona Proibita.' }
+  ],
+  fortress_asteroid: [
+    { name: 'Bastione di Taracanis', zone: 'Confine Agathon', desc: 'Asteroide-fortezza corazzato con batterie a lungo raggio e banchine fortificate.' },
+    { name: 'Rocca di Lascal', zone: 'Settore Cyclops', desc: 'Caposaldo roccioso scavato nella pietra ferrosa, punto d\'appoggio per flotte e guarnigioni.' }
+  ],
+  imperial_world: [
+    { name: 'Corvus Terminus', zone: 'Margine Interno', desc: 'Mondo di frontiera con antichi osservatori e avamposti civili sopravvissuti all\'isolamento.' },
+    { name: 'Aethelgard Prime', zone: 'Confine Agathon', desc: 'Mondo coloniale dal clima rigido, crocevia di convogli mercantili e rotte di rifornimento.' }
+  ],
+  quarantine_station: [
+    { name: 'Stazione Port-Maw Minor', zone: 'Cordone Esterno', desc: 'Stazione di controllo e intercettazione con sensori a lungo raggio e moli d\'ispezione.' },
+    { name: 'Avamposto Vigilance IX', zone: 'Cordone Esterno', desc: 'Piattaforma orbitale armata posta a presidio dei corridoi di transito.' }
+  ],
+  planetoid: [
+    { name: 'Cratere di Khronos', zone: 'Zona Proibita Interna', desc: 'Planetoide minerario ricco di metalli rari e caverne adatte a basi nascoste.' }
+  ],
+  warp_anomaly: [
+    { name: 'Marea del Cyclops', zone: 'Profondità di Coronid', desc: 'Turbolenza immaterium e campo di detriti dove i segnali auspex subiscono distorsioni.' }
+  ],
+  astropathic_relay: [
+    { name: 'Faro di Numinal Est', zone: 'Confine Agathon', desc: 'Ponte di trasmissione astropatica per comunicazioni a lungo raggio tra i sistemi.' }
+  ]
+};
+
+function generateLoreNodeCandidate(categoryId, existingNodes) {
+  const pool = LORE_NODE_CATALOG[categoryId] || LORE_NODE_CATALOG.space_hulk_major;
+  const usedNames = new Set((existingNodes || []).map((n) => String(n.name || '').toLowerCase()));
+  const available = pool.filter((item) => !usedNames.has(item.name.toLowerCase()));
+  const base =
+    available[Math.floor(Math.random() * available.length)] ||
+    pool[Math.floor(Math.random() * pool.length)];
+  const suffix = available.length ? '' : ` ${Math.floor(10 + Math.random() * 89)}`;
+  return {
+    name: `${base.name}${suffix}`,
+    zone: base.zone,
+    description: base.description
+  };
+}
+
 // ============================================================================
 // COMPONENTE CROSS-LINKING WIKI (PROTETTO CONTRO ARRAY VUOTI)
 // ============================================================================
@@ -1756,7 +1814,7 @@ export default function App() {
             if (nodeAction?.node?.id) setSelectedNodeId(nodeAction.node.id);
             else if (nodeAction?.nodeId) setSelectedNodeId(nodeAction.nodeId);
             setShowDynastyWizard(false);
-            showToast(`Dinastia "${newDynasty.name}" creata e posizionata sulla mappa!`);
+            showToast(`Dinastia "${newDynasty.name}" creata, impaginata e posizionata sulla mappa!`);
           }}
         />
       )}
@@ -1961,38 +2019,75 @@ function StarMapSection({
     };
   };
 
-  const handleExpandMap = () => {
+  const handleExpandMap = async () => {
     const nextTier = (data.mapTier || 1) + 1;
     const { x, y } = generateFreeCoordinates(data.nodes, nextTier);
     const connections = findNearestNodeIds(x, y, data.nodes, 2);
     const hulkCategories = [
-      { id: 'space_hulk_colossal', label: 'Space Hulk — Classe Colossale' },
-      { id: 'space_hulk_major', label: 'Space Hulk — Classe Maggiore' },
-      { id: 'space_hulk_minor', label: 'Space Hulk — Classe Minore' },
-      { id: 'forge_world', label: 'Mondo Forgia (Mechanicum)' },
-      { id: 'fortress_asteroid', label: 'Asteroide-Fortezza (Star Fort)' }
+      'space_hulk_colossal',
+      'space_hulk_major',
+      'space_hulk_minor',
+      'forge_world',
+      'fortress_asteroid'
     ];
-    const picked = hulkCategories[(nextTier - 2) % hulkCategories.length];
+    const pickedCategory = hulkCategories[(nextTier - 2) % hulkCategories.length];
+    const catObj = NODE_CATEGORIES.find((c) => c.id === pickedCategory) || NODE_CATEGORIES[5];
+    const lorePick = generateLoreNodeCandidate(pickedCategory, data.nodes);
+
+    const aiNodeJson = await callArchivistAI(
+      'expand_map_node',
+      `Genera un nodo cartografico inedito per la campagna "Horus Heresy: Rogue Wars" nella Coronid Prohibition Zone / Coronid Deeps (stile Lexicanum e Horus Heresy Black Books). Restituisci SOLO JSON valido:
+{
+  "name": "Nome evocativo del mondo/stazione/space hulk (es. Hulk 'Ferrum Obscurum' o Bastione di Orhlacc)",
+  "zone": "Sottosettore della Coronid Prohibition Zone",
+  "description": "Descrizione storiografica in 2-3 righe in italiano",
+  "subUnits": ["Sub-unità 1", "Sub-unità 2"]
+}`,
+      { category: catObj.label, existingNodes: data.nodes.map((n) => n.name) }
+    );
+
+    let aiName = lorePick.name;
+    let aiZone = lorePick.zone;
+    let aiDesc = lorePick.description;
+    let aiSubNames = ['Settore Primario', "Ponte d'Attracco / Avamposto"];
+
+    if (aiNodeJson) {
+      try {
+        const cleaned = aiNodeJson.replace(/```json|```/gi, '').trim();
+        const s = cleaned.indexOf('{');
+        const e = cleaned.lastIndexOf('}');
+        if (s !== -1 && e !== -1) {
+          const parsed = JSON.parse(cleaned.slice(s, e + 1));
+          if (parsed.name?.trim()) aiName = parsed.name.trim();
+          if (parsed.zone?.trim()) aiZone = parsed.zone.trim();
+          if (parsed.description?.trim()) aiDesc = parsed.description.trim();
+          if (Array.isArray(parsed.subUnits) && parsed.subUnits.length >= 2) {
+            aiSubNames = parsed.subUnits.slice(0, 3).map((item) => String(item));
+          }
+        }
+      } catch {
+        // Mantiene lorePick
+      }
+    }
+
     const newId = `exp-node-${nextTier}-${Date.now()}`;
     const newNode = {
       id: newId,
-      name:
-        picked.id.startsWith('space_hulk')
-          ? `Hulk "Omen ${nextTier === 2 ? 'Secundus' : `Anello ${nextTier}`}"`
-          : `Settore Esterno ${nextTier}`,
-      nodeCategory: picked.id,
-      type: picked.label,
-      coords: `CPZ-EXP${nextTier} // ${x}.0N - ${y}.0E`,
+      name: aiName,
+      nodeCategory: pickedCategory,
+      type: catObj.label,
+      coords: `CPZ-A${nextTier} // ${x}.4N - ${y}.8E`,
       x,
       y,
-      zone: `Anello Esterno ${nextTier}`,
-      description:
-        'Nuova anomalia cartografica rilevata dagli auspex lungo il confine espanso della Zona Proibita.',
+      zone: aiZone,
+      description: aiDesc,
       connections,
-      subUnits: [
-        { id: `su-exp-${Date.now()}-1`, name: 'Nucleo Centrale', controllerId: 'neutral', note: 'Inesplorato.' },
-        { id: `su-exp-${Date.now()}-2`, name: "Ponte d'Abbordaggio", controllerId: 'neutral', note: 'Accesso Zone Mortalis.' }
-      ]
+      subUnits: aiSubNames.map((suName, idx) => ({
+        id: `su-exp-${Date.now()}-${idx + 1}`,
+        name: suName,
+        controllerId: 'neutral',
+        note: 'Settore non ancora rivendicato nella Zona Proibita.'
+      }))
     };
 
     setData((prev) => ({
@@ -2008,7 +2103,7 @@ function StarMapSection({
       ]
     }));
     setSelectedNodeId(newId);
-    showToast(`Mappa stellare espansa all'Anello ${nextTier}: "${newNode.name}"!`);
+    showToast(`Nuovo nodo cartografico rilevato: "${newNode.name}"!`);
   };
 
   const handleChangeSubUnitController = (subUnitId, newControllerId) => {
@@ -3942,6 +4037,8 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
   const [emblemId, setEmblemId] = useState('rogue_trader');
   const [wikiText, setWikiText] = useState('');
   const [parsedSections, setParsedSections] = useState(null);
+  const [extractedSubfactions, setExtractedSubfactions] = useState([]);
+  const [extractedEntities, setExtractedEntities] = useState([]);
   const [wikifying, setWikifying] = useState(false);
   const [wikifyNote, setWikifyNote] = useState('');
 
@@ -3964,6 +4061,114 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
     return scored.sort((a, b) => b.neutralCount - a.neutralCount).slice(0, 3);
   }, [data.nodes]);
 
+  const parseLoreHeuristic = (rawText) => {
+    const text = String(rawText || '');
+    const dynMatch = text.match(/\b((?:Casa|Casata|Dinastia|Flotta\s+Corsara|Consorzio|Corporazione)\s+[A-Z][A-Za-zÀ-ÿ0-9'’-]+(?:\s+[A-Z][A-Za-zÀ-ÿ0-9'’-]+){0,2})/);
+    const foundName = dynMatch ? dynMatch[1].trim() : '';
+
+    const primusMatch = text.match(
+      /(?:Primus|Lord\s+Capitano|Rogue\s+Trader|comandat[oa]\s+da|guidat[oa]\s+da)\s+([A-Z][A-Za-zÀ-ÿ’'-]+(?:\s+(?:von|de|di|del|della|van)?\s*[A-Z][A-Za-zÀ-ÿ’'-]+){1,3})/
+    );
+    const foundPrimus = primusMatch ? primusMatch[1].trim() : '';
+
+    const lower = text.toLowerCase();
+    let foundAff = '';
+    if (/\btraditor[ei]|signore della guerra|horus|eresia|rinnegat[oi]|corsar[oi]\b/.test(lower)) {
+      foundAff = 'Traditore';
+    } else if (/\blealist[ai]|imperatore|malcador|trono|fedele all'imperatore\b/.test(lower)) {
+      foundAff = 'Lealista';
+    }
+
+    const shipMatch = text.match(
+      /\b(?:incrociatore(?:\s+pesante|\s+da\s+battaglia|\s+d'assalto)?|corazzata|nave\s+ammiraglia|ammiraglia)\s+([A-Z][A-Za-zÀ-ÿ0-9'’-]+(?:\s+[A-Z][A-Za-zÀ-ÿ0-9'’-]+){0,2})/i
+    );
+    const foundFlagship = shipMatch ? shipMatch[0].trim() : '';
+
+    const mottoMatch = text.match(/[«"]([^»"\n]{4,70})[»"]/);
+    const foundMotto = mottoMatch ? mottoMatch[1].trim() : '';
+
+    const knownFactions = [
+      { match: /dusk\s+raiders/i, name: 'Dusk Raiders', category: 'Legiones Astartes — XIV Death Guard / Dusk Raiders' },
+      { match: /luna\s+wolves/i, name: 'Luna Wolves', category: 'Legiones Astartes — XVI Sons of Horus / Luna Wolves' },
+      { match: /sons\s+of\s+horus/i, name: 'Sons of Horus', category: 'Legiones Astartes — XVI Sons of Horus / Luna Wolves' },
+      { match: /alpha\s+legion/i, name: 'Alpha Legion', category: 'Legiones Astartes — XX Alpha Legion' },
+      { match: /imperial\s+fists/i, name: 'Imperial Fists', category: 'Legiones Astartes — VII Imperial Fists' },
+      { match: /dark\s+angels/i, name: 'Dark Angels', category: 'Legiones Astartes — I Dark Angels' },
+      { match: /blood\s+angels/i, name: 'Blood Angels', category: 'Legiones Astartes — IX Blood Angels' },
+      { match: /iron\s+warriors/i, name: 'Iron Warriors', category: 'Legiones Astartes — IV Iron Warriors' },
+      { match: /night\s+lords/i, name: 'Night Lords', category: 'Legiones Astartes — VIII Night Lords' },
+      { match: /world\s+eaters/i, name: 'World Eaters', category: 'Legiones Astartes — XII World Eaters' },
+      { match: /thousand\s+sons/i, name: 'Thousand Sons', category: 'Legiones Astartes — XV Thousand Sons' },
+      { match: /word\s+bearers/i, name: 'Word Bearers', category: 'Legiones Astartes — XVII Word Bearers' },
+      { match: /solar\s+auxilia|coorte/i, name: 'Solar Auxilia', category: 'Solar Auxilia' },
+      { match: /mechanicum|taghmata/i, name: 'Taghmata Mechanicum', category: 'Mechanicum / Taghmata Omnissiah' },
+      { match: /cavalieri|knight|soglia|questoris/i, name: 'Compagnia / Casata Questoris', category: 'Questoris Familia / Imperial Knights' },
+      { match: /custodes/i, name: 'Legio Custodes', category: 'Legio Custodes / Talons of the Emperor' }
+    ];
+
+    const foundSubs = [];
+    for (const kf of knownFactions) {
+      if (kf.match.test(text)) {
+        const emb = suggestEmblemId(`${kf.category} ${kf.name}`);
+        const embObj = EMBLEM_LIBRARY.find((e) => e.id === emb);
+        foundSubs.push({
+          name: kf.name,
+          category: kf.category,
+          emblemId: emb,
+          color: embObj?.defaultColor || '#C5A059'
+        });
+      }
+    }
+
+    const foundChars = [];
+    const titleRoleRegex =
+      /\b(?:Pretore|Legate(?:\s+Marshal)?|Magos|Centurione|Capit[ao]no|Lord\s+Scion|Siniscalco|Navigatore|Ammiraglio)\s+([A-Z][A-Za-zÀ-ÿ’'-]+(?:\s+[A-Z][A-Za-zÀ-ÿ’'-]+){0,2})/g;
+    let m;
+    const seenChars = new Set();
+    while ((m = titleRoleRegex.exec(text)) !== null) {
+      const fullMatch = m[0].trim();
+      const charName = m[1].trim();
+      if (charName.length > 2 && !seenChars.has(charName.toLowerCase()) && charName !== foundPrimus) {
+        seenChars.add(charName.toLowerCase());
+        foundChars.push({
+          kind: 'character',
+          name: charName,
+          role: fullMatch.replace(charName, '').trim() || 'Comandante',
+          status: 'Attivo',
+          bio: `Figura menzionata negli archivi di ${foundName || 'dinastia'} (${fullMatch}).`
+        });
+      }
+    }
+
+    const unitRegex =
+      /\b(\d+[ªºa]?\s+(?:Compagnia|Coorte|Battaglione|Maniple|Terza|Squadra|Legione)\s+[A-Za-zÀ-ÿ0-9'’"«» -]{3,35})/g;
+    while ((m = unitRegex.exec(text)) !== null) {
+      const uName = m[1].replace(/[«»"]/g, '').trim();
+      if (uName.length > 5 && !seenChars.has(uName.toLowerCase())) {
+        seenChars.add(uName.toLowerCase());
+        foundChars.push({
+          kind: 'unit',
+          name: uName,
+          role: 'Formazione Nominativa',
+          status: 'Attivo',
+          bio: `Unità registrata nel background di ${foundName || 'dinastia'}.`
+        });
+      }
+    }
+
+    const locs = extractLocationsFromWikiText(text);
+    return {
+      name: foundName,
+      primus: foundPrimus,
+      affiliation: foundAff,
+      flagship: foundFlagship,
+      motto: foundMotto,
+      startingLocation: locs[0] || '',
+      subfactions: foundSubs,
+      entities: foundChars
+    };
+  };
+
   const buildStructuredSectionsFromRaw = (rawText, dynTitle, primusName, aff) => {
     const clean = String(rawText || '').trim();
     if (!clean) {
@@ -3973,7 +4178,6 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
       };
     }
 
-    // Se il testo contiene già intestazioni numerate in numeri romani (es. "I. Titolo")
     const romanMatches = [...clean.matchAll(/(?:^|\n)\s*([IVX]+\.\s+[^\n]+)\n+([\s\S]*?)(?=(?:\n\s*[IVX]+\.\s+[^\n]+)|$)/g)];
     if (romanMatches.length > 0) {
       const firstRomanIdx = clean.search(/(?:^|\n)\s*[IVX]+\.\s+/);
@@ -3990,20 +4194,16 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
       };
     }
 
-    // Altrimenti suddivide per paragrafi o frasi in sezioni enciclopediche ordinate
     let chunks = clean
       .split(/\n{2,}|\r\n{2,}/)
       .map((p) => p.trim())
       .filter(Boolean);
 
-    if (chunks.length <= 1 && clean.length > 260) {
+    if (chunks.length <= 1) {
       const sentences = clean.match(/[^.!?]+[.!?]+(?:\s|$)/g) || [clean];
       chunks = [];
       for (let i = 0; i < sentences.length; i += 2) {
-        const block = sentences
-          .slice(i, i + 2)
-          .join(' ')
-          .trim();
+        const block = sentences.slice(i, i + 2).join(' ').trim();
         if (block) chunks.push(block);
       }
     }
@@ -4012,9 +4212,9 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
     const rest = chunks.slice(1);
     const defaultTitles = [
       'I. Origini, Warrant e Dottrina',
-      'II. Campagne e Presenza nel Settore',
+      'II. Campagne e Presenza nella Zona Proibita',
       'III. Forze Aggregate e Assetto Bellico',
-      'IV. Cronache Recenti'
+      'IV. Cronache e Testimonianze'
     ];
 
     const sections = [];
@@ -4034,88 +4234,131 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
   const handleWikifyAndAutofill = async () => {
     const raw = wikiText.trim();
     if (!raw) {
-      setWikifyNote('Inserisci o incolla prima il testo di background della dinastia.');
+      setWikifyNote('Inserisci o incolla prima il testo di lore della dinastia.');
       return;
     }
 
     setWikifying(true);
     setWikifyNote('');
 
+    const heuristic = parseLoreHeuristic(raw);
+
     const aiResponse = await callArchivistAI(
       'dynasty_wikify_autofill',
-      `Analizza il seguente testo di lore e restituisci SOLO un oggetto JSON valido (senza markdown \`\`\`json) con questa struttura esatta:
+      `Analizza questo testo di background di una dinastia di Horus Heresy e restituisci SOLO un oggetto JSON valido (niente markdown) con questa struttura:
 {
-  "name": "Nome Dinastia se deducibile, altrimenti stringa vuota",
-  "primus": "Nome del Rogue Trader Primus se deducibile, altrimenti stringa vuota",
+  "name": "Nome Dinastia",
+  "primus": "Nome Rogue Trader Primus",
   "affiliation": "Lealista" | "Traditore" | "Neutrale",
-  "flagship": "Nome nave ammiraglia se citata, altrimenti stringa vuota",
-  "motto": "Motto se citato, altrimenti stringa vuota",
-  "startingLocation": "Nome del principale pianeta/asteroide/stazione citato se presente, altrimenti stringa vuota",
-  "subfactionName": "Nome di eventuale legione/coorte/casata alleata citata, altrimenti stringa vuota",
-  "subfactionCategory": "Una delle categorie Horus Heresy se presente, altrimenti stringa vuota",
-  "overview": "Paragrafo introduttivo enciclopedico (3-4 righe) in stile Lexicanum / Horus Heresy Black Books",
+  "flagship": "Nave ammiraglia",
+  "motto": "Motto",
+  "startingLocation": "Luogo/pianeta/asteroide/stazione principale citato",
+  "subfactions": [{ "name": "Nome reparto/legione/coorte", "category": "Categoria HH" }],
+  "entities": [{ "kind": "character" | "unit", "name": "Nome", "role": "Ruolo/Titolo", "status": "Attivo", "bio": "Breve bio" }],
+  "overview": "Paragrafo introduttivo enciclopedico in stile Lexicanum / Horus Heresy Black Books",
   "sections": [
-    { "title": "I. ...", "content": "Testo impaginato in paragrafi separati da doppia invio" },
-    { "title": "II. ...", "content": "Testo impaginato in paragrafi separati da doppia invio" }
+    { "title": "I. ...", "content": "Testo in paragrafi separati da \\n\\n" },
+    { "title": "II. ...", "content": "Testo in paragrafi separati da \\n\\n" }
   ]
 }
 
-TESTO DA WIKIPEIZZARE:
+TESTO:
 ${raw}`,
-      {
-        existingNodes: data.nodes.map((n) => n.name),
-        categories: SUBFACTION_CATEGORIES
-      }
+      { existingNodes: data.nodes.map((n) => n.name), categories: SUBFACTION_CATEGORIES }
     );
 
     let parsedJson = null;
     if (aiResponse) {
       try {
         const cleaned = aiResponse.replace(/```json|```/gi, '').trim();
-        const startObj = cleaned.indexOf('{');
-        const endObj = cleaned.lastIndexOf('}');
-        if (startObj !== -1 && endObj !== -1) {
-          parsedJson = JSON.parse(cleaned.slice(startObj, endObj + 1));
+        const s = cleaned.indexOf('{');
+        const e = cleaned.lastIndexOf('}');
+        if (s !== -1 && e !== -1) {
+          parsedJson = JSON.parse(cleaned.slice(s, e + 1));
         }
       } catch {
         parsedJson = null;
       }
     }
 
-    if (parsedJson) {
-      const nextName = parsedJson.name?.trim() || name;
-      const nextPrimus = parsedJson.primus?.trim() || primus;
-      const nextAff = ['Lealista', 'Traditore', 'Neutrale'].includes(parsedJson.affiliation)
-        ? parsedJson.affiliation
-        : affiliation;
+    const finalName = parsedJson?.name?.trim() || heuristic.name || name;
+    const finalPrimus = parsedJson?.primus?.trim() || heuristic.primus || primus;
+    const finalAff = ['Lealista', 'Traditore', 'Neutrale'].includes(parsedJson?.affiliation)
+      ? parsedJson.affiliation
+      : heuristic.affiliation || affiliation;
+    const finalFlagship = parsedJson?.flagship?.trim() || heuristic.flagship || flagship;
+    const finalMotto = parsedJson?.motto?.trim() || heuristic.motto || motto;
+    const finalStartLoc = parsedJson?.startingLocation?.trim() || heuristic.startingLocation || '';
 
-      if (parsedJson.name?.trim()) setName(parsedJson.name.trim());
-      if (parsedJson.primus?.trim()) setPrimus(parsedJson.primus.trim());
-      if (['Lealista', 'Traditore', 'Neutrale'].includes(parsedJson.affiliation)) {
-        setAffiliation(parsedJson.affiliation);
-      }
-      if (parsedJson.flagship?.trim()) setFlagship(parsedJson.flagship.trim());
-      if (parsedJson.motto?.trim()) setMotto(parsedJson.motto.trim());
+    if (finalName) setName(finalName);
+    if (finalPrimus) setPrimus(finalPrimus);
+    if (finalAff) setAffiliation(finalAff);
+    if (finalFlagship) setFlagship(finalFlagship);
+    if (finalMotto) setMotto(finalMotto);
+    if (finalStartLoc) {
+      setStartMode('from_wiki');
+      setCustomStartNodeName(finalStartLoc);
+    }
 
-      if (parsedJson.startingLocation?.trim()) {
-        setStartMode('from_wiki');
-        setCustomStartNodeName(parsedJson.startingLocation.trim());
-      }
+    const rawSubs =
+      Array.isArray(parsedJson?.subfactions) && parsedJson.subfactions.length
+        ? parsedJson.subfactions
+        : heuristic.subfactions;
 
-      if (parsedJson.subfactionName?.trim()) {
-        setSfName(parsedJson.subfactionName.trim());
+    const normalizedSubs = (rawSubs || [])
+      .filter((s) => s && s.name)
+      .map((s) => {
         const matchedCat =
           SUBFACTION_CATEGORIES.find((c) =>
-            c.toLowerCase().includes(String(parsedJson.subfactionCategory || '').toLowerCase().slice(0, 12))
-          ) || SUBFACTION_CATEGORIES.find((c) =>
-            parsedJson.subfactionName.toLowerCase().includes(c.split('—').pop()?.trim().toLowerCase().slice(0, 8) || 'zzz')
-          );
-        const chosenCat = matchedCat || sfCategory;
-        setSfCategory(chosenCat);
-        setSfEmblemId(suggestEmblemId(`${chosenCat} ${parsedJson.subfactionName}`));
-      }
+            c.toLowerCase().includes(String(s.category || '').toLowerCase().slice(0, 12))
+          ) ||
+          SUBFACTION_CATEGORIES.find((c) =>
+            String(s.name).toLowerCase().includes(c.split('—').pop()?.trim().toLowerCase().slice(0, 8) || 'zzz')
+          ) ||
+          SUBFACTION_CATEGORIES[0];
+        const embId = suggestEmblemId(`${matchedCat} ${s.name}`);
+        const embObj = EMBLEM_LIBRARY.find((e) => e.id === embId);
+        return {
+          name: String(s.name).trim(),
+          category: matchedCat,
+          emblemId: embId,
+          color: embObj?.defaultColor || '#C5A059'
+        };
+      });
 
-      const secs = Array.isArray(parsedJson.sections)
+    setExtractedSubfactions(normalizedSubs);
+    if (normalizedSubs[0]) {
+      setSfName(normalizedSubs[0].name);
+      setSfCategory(normalizedSubs[0].category);
+      setSfEmblemId(normalizedSubs[0].emblemId);
+    }
+
+    const rawEnts =
+      Array.isArray(parsedJson?.entities) && parsedJson.entities.length
+        ? parsedJson.entities
+        : heuristic.entities;
+
+    const normalizedEnts = (rawEnts || [])
+      .filter((ent) => ent && ent.name)
+      .map((ent) => ({
+        kind: ent.kind === 'unit' ? 'unit' : 'character',
+        name: String(ent.name).trim(),
+        role: String(ent.role || (ent.kind === 'unit' ? 'Unità Nominativa' : 'Comandante')).trim(),
+        status: CHARACTER_STATUSES.includes(ent.status) ? ent.status : 'Attivo',
+        bio: String(ent.bio || `Registrato negli archivi di ${finalName || 'la dinastia'}.`).trim()
+      }));
+
+    setExtractedEntities(normalizedEnts);
+
+    const struct = buildStructuredSectionsFromRaw(
+      raw,
+      finalName || 'Nuova Dinastia',
+      finalPrimus || 'Rogue Trader Primus',
+      finalAff
+    );
+
+    const secs =
+      Array.isArray(parsedJson?.sections) && parsedJson.sections.length
         ? parsedJson.sections
             .filter((s) => s && (s.title || s.content))
             .map((s, idx) => ({
@@ -4125,30 +4368,16 @@ ${raw}`,
                   : `${['I', 'II', 'III', 'IV'][idx] || idx + 1}. ${s.title || 'Cronache'}`,
               content: String(s.content || '').trim()
             }))
-        : [];
+        : struct.sections;
 
-      const fallbackStruct = buildStructuredSectionsFromRaw(raw, nextName || 'La Dinastia', nextPrimus || 'Il Primus', nextAff);
-      setParsedSections({
-        overview: parsedJson.overview?.trim() || fallbackStruct.overview,
-        sections: secs.length ? secs : fallbackStruct.sections
-      });
-      setWikifyNote('Testo wikipeizzato in stile Lexicanum e campi compilati dall\'Archivista IA.');
-    } else {
-      // Fallback strutturato locale plug & play quando l'endpoint IA non è attivo o non restituisce JSON
-      const fallbackStruct = buildStructuredSectionsFromRaw(
-        raw,
-        name.trim() || 'Nuova Dinastia',
-        primus.trim() || 'Rogue Trader Primus',
-        affiliation
-      );
-      if (!customStartNodeName.trim() && extractedWikiLocations[0]) {
-        setStartMode('from_wiki');
-        setCustomStartNodeName(extractedWikiLocations[0]);
-      }
-      setParsedSections(fallbackStruct);
-      setWikifyNote('Testo impaginato in sezioni Wiki numerate e campi estratti automaticamente.');
-    }
+    setParsedSections({
+      overview: parsedJson?.overview?.trim() || struct.overview,
+      sections: secs
+    });
 
+    setWikifyNote(
+      `Estratti ${normalizedSubs.length} sottofazioni, ${normalizedEnts.length} personaggi/unità e ${secs.length} sezioni Wiki.`
+    );
     setWikifying(false);
   };
 
@@ -4164,32 +4393,41 @@ ${raw}`,
     const overview = structured.overview;
     const sections = structured.sections;
 
-    const subfactions = sfName.trim()
-      ? [
-          {
-            id: `sf-${Date.now()}`,
-            name: sfName.trim(),
-            category: sfCategory,
-            emblemId: sfEmblemId,
-            color,
-            notes: `Contingente iniziale aggregato a ${name.trim()}.`
-          }
-        ]
-      : [];
+    const combinedSubfactions = [];
+    const seenSf = new Set();
+    const pushSf = (sfItem) => {
+      const key = String(sfItem.name || '').toLowerCase();
+      if (!key || seenSf.has(key)) return;
+      seenSf.add(key);
+      combinedSubfactions.push({
+        id: `sf-${Date.now()}-${combinedSubfactions.length + 1}`,
+        name: sfItem.name.trim(),
+        category: sfItem.category || sfCategory,
+        emblemId: sfItem.emblemId || suggestEmblemId(`${sfItem.category} ${sfItem.name}`),
+        color: sfItem.color || color,
+        notes: `Contingente aggregato a ${name.trim()}.`
+      });
+    };
+
+    if (sfName.trim()) {
+      pushSf({ name: sfName.trim(), category: sfCategory, emblemId: sfEmblemId, color });
+    }
+    extractedSubfactions.forEach(pushSf);
 
     let nodeAction = null;
     if (startMode === 'ai_map_pick' && selectedMapNodeId) {
       const targetNode = data.nodes.find((n) => n.id === selectedMapNodeId);
       nodeAction = { type: 'claim_existing', nodeId: selectedMapNodeId, label: targetNode?.name };
     } else {
+      const catObj = NODE_CATEGORIES.find((c) => c.id === customStartNodeCategory) || NODE_CATEGORIES[2];
+      const lorePick = generateLoreNodeCandidate(catObj.id, data.nodes);
       const chosenName =
         startMode === 'from_wiki'
-          ? customStartNodeName.trim() || extractedWikiLocations[0] || `Avamposto ${name.trim()}`
-          : customStartNodeName.trim() || `Rifugio ${name.trim().split(' ').pop()}`;
+          ? customStartNodeName.trim() || extractedWikiLocations[0] || lorePick.name
+          : customStartNodeName.trim() || lorePick.name;
 
       const { x, y } = generateFreeCoordinates(data.nodes, data.mapTier || 1);
       const connections = findNearestNodeIds(x, y, data.nodes, 2);
-      const catObj = NODE_CATEGORIES.find((c) => c.id === customStartNodeCategory) || NODE_CATEGORIES[2];
 
       const newNode = {
         id: `node-${Date.now()}`,
@@ -4199,8 +4437,11 @@ ${raw}`,
         coords: `CPZ-${Math.floor(10 + Math.random() * 89)} // ${x}.0N - ${y}.0E`,
         x,
         y,
-        zone: startMode === 'from_wiki' ? 'Origine Wiki Dinastia' : 'Generato da IA',
-        description: `Base operativa iniziale di ${name.trim()} (${primus.trim()}), integrata automaticamente nella carta della Coronid Prohibition Zone.`,
+        zone: startMode === 'from_wiki' ? 'Origine Wiki Dinastia' : lorePick.zone,
+        description:
+          startMode === 'from_wiki'
+            ? `Avamposto e punto di partenza di ${name.trim()} (${primus.trim()}) nella Coronid Prohibition Zone.`
+            : `${lorePick.description} Base operativa iniziale di ${name.trim()}.`,
         connections,
         subUnits: [
           {
@@ -4228,7 +4469,7 @@ ${raw}`,
       origin: origin.trim() || 'Segmentum Obscurus',
       flagship: flagship.trim() || 'Incrociatore Dinastico',
       motto: motto.trim(),
-      heraldry: "Stemma registrato nell'Archivio Tattico.",
+      heraldry: 'Stemma registrato nell\'Archivio Tattico.',
       emblemId,
       color,
       bannerUrl: '',
@@ -4236,24 +4477,43 @@ ${raw}`,
       startingNodeId: nodeAction?.node?.id || nodeAction?.nodeId || null,
       overview,
       sections,
-      subfactions
+      subfactions: combinedSubfactions
     };
 
-    const primusChar = {
-      id: `char-${Date.now()}`,
-      kind: 'character',
-      dynastyId: dynId,
-      subfactionId: null,
-      name: primus.trim(),
-      role: 'Rogue Trader Primus',
-      status: 'Attivo',
-      imageUrl: '',
-      bio: `Detentore della Warrant of Trade di ${name.trim()}.`,
-      honors: [{ id: `h-init-${Date.now()}`, type: 'Onorificenza', title: 'Ingresso nella Zona Proibita', date: '014.M31' }],
-      evolution: ''
-    };
+    const rosterEntries = [
+      {
+        id: `char-${Date.now()}`,
+        kind: 'character',
+        dynastyId: dynId,
+        subfactionId: null,
+        name: primus.trim(),
+        role: 'Rogue Trader Primus',
+        status: 'Attivo',
+        imageUrl: '',
+        bio: `Detentore della Warrant of Trade di ${name.trim()}.`,
+        honors: [{ id: `h-init-${Date.now()}`, type: 'Onorificenza', title: 'Ingresso nella Zona Proibita', date: '014.M31' }],
+        evolution: ''
+      }
+    ];
 
-    onCreate(newDynasty, [primusChar], nodeAction);
+    extractedEntities.forEach((ent, idx) => {
+      if (ent.name.toLowerCase() === primus.trim().toLowerCase()) return;
+      rosterEntries.push({
+        id: `${ent.kind === 'unit' ? 'unit' : 'char'}-${Date.now()}-${idx + 1}`,
+        kind: ent.kind,
+        dynastyId: dynId,
+        subfactionId: null,
+        name: ent.name,
+        role: ent.role,
+        status: ent.status,
+        imageUrl: '',
+        bio: ent.bio,
+        honors: [],
+        evolution: ''
+      });
+    });
+
+    onCreate(newDynasty, rosterEntries, nodeAction);
   };
 
   return (
@@ -4287,7 +4547,7 @@ ${raw}`,
           />
           {wikifyNote && <p className="text-[11px] text-[#E6C987]">{wikifyNote}</p>}
           {parsedSections && (
-            <div className="p-3 rounded bg-[#161920] border border-[#C5A059]/25 space-y-2 max-h-44 overflow-y-auto">
+            <div className="p-3 rounded bg-[#161920] border border-[#C5A059]/25 space-y-2 max-h-48 overflow-y-auto">
               <div className="font-mono-imp text-[10px] uppercase tracking-wider text-[#C5A059]">
                 Anteprima Impaginazione Wiki Generata
               </div>
@@ -4298,6 +4558,12 @@ ${raw}`,
                   <p className="text-[11px] text-[#B8B0A2] whitespace-pre-line leading-relaxed mt-0.5">{s.content}</p>
                 </div>
               ))}
+              {extractedEntities.length > 0 && (
+                <div className="pt-1.5 border-t border-[#C5A059]/15 text-[11px] text-[#9CA3AF]">
+                  <span className="text-[#C5A059] font-semibold">Personaggi/Unità estratti: </span>
+                  {extractedEntities.map((ent) => `${ent.name} (${ent.kind === 'unit' ? 'Unità' : ent.role})`).join(' · ')}
+                </div>
+              )}
             </div>
           )}
         </div>
