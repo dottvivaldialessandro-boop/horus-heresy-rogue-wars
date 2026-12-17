@@ -1257,6 +1257,24 @@ export default function App() {
     try { await supabase.from(table).delete().eq('id', id); } catch { /* ignore */ }
   };
 
+  // FIX RESET REALE SU SUPABASE: svuota le tabelle cloud prima di ricaricare CLEAN_CAMPAIGN_DATA
+  const wipeCampaignOnSupabase = async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      await Promise.all([
+        supabase.from('vox_dispatches').delete().neq('id', '__none__'),
+        supabase.from('timeline_events').delete().neq('id', '__none__'),
+        supabase.from('battles').delete().neq('id', '__none__'),
+        supabase.from('characters').delete().neq('id', '__none__')
+      ]);
+      await supabase.from('dynasties').delete().neq('id', '__none__');
+      await supabase.from('map_nodes').delete().neq('id', '__none__');
+      await syncCampaignToSupabase(CLEAN_CAMPAIGN_DATA);
+    } catch (err) {
+      showToast(`Errore reset su Supabase: ${err.message}`, 'error');
+    }
+  };
+
   const handleLogout = async () => {
     if (isSupabaseConfigured) { try { await signOutUser(); } catch { /* ignore */ } }
     setSession(null);
@@ -1310,20 +1328,23 @@ export default function App() {
     e.target.value = '';
   };
 
-  const handleLaunchCleanCampaign = () => {
+  const handleLaunchCleanCampaign = async () => {
+    if (isSupabaseConfigured && isLoggedIn) {
+      await wipeCampaignOnSupabase();
+    }
     setData(CLEAN_CAMPAIGN_DATA);
     setSelectedDynastyId('');
     setSelectedBattleId('');
     setSelectedCharId('');
     setSelectedNodeId(CLEAN_BASE_NODES[0]?.id || '');
     setShowResetModal(false);
-    showToast('Campagna ripristinata da zero: mappa base pulita pronta.', 'info');
+    showToast('Campagna ripristinata da zero (anche su Supabase): mappa base pulita pronta.', 'info');
   };
 
-  const handleWipeAllSaves = () => {
+  const handleWipeAllSaves = async () => {
     setSnapshots([]);
     try { localStorage.removeItem(SNAPSHOTS_KEY); localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-    handleLaunchCleanCampaign();
+    await handleLaunchCleanCampaign();
     showToast('Tutti i salvataggi e le istantanee sono stati cancellati.', 'info');
   };
 
@@ -1486,11 +1507,11 @@ export default function App() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#C5A059]/20">
               <button type="button" onClick={handleLaunchCleanCampaign} className="p-3 rounded-lg bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/50 text-left space-y-1">
                 <div className="font-imperial text-sm text-[#E6C987] font-semibold">Ripristina da Zero (Mappa Pulita)</div>
-                <p className="text-[11px] text-[#9CA3AF]">Azzera la campagna attuale mantenendo le tue istantanee salvate.</p>
+                <p className="text-[11px] text-[#9CA3AF]">Azzera la campagna attuale (anche su Supabase) mantenendo le istantanee salvate.</p>
               </button>
               <button type="button" onClick={handleWipeAllSaves} className="p-3 rounded-lg bg-[#1C2028] hover:bg-[#8A1C1C]/30 border border-[#8A1C1C]/50 text-left space-y-1">
                 <div className="font-imperial text-sm text-red-200 font-semibold">Cancella Tutti i Salvataggi</div>
-                <p className="text-[11px] text-[#9CA3AF]">Elimina tutte le istantanee locali e riporta il portale allo stato pulito.</p>
+                <p className="text-[11px] text-[#9CA3AF]">Elimina tutte le istantanee locali e riporta il portale (e Supabase) allo stato pulito.</p>
               </button>
             </div>
 
