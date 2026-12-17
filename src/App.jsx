@@ -329,6 +329,17 @@ async function loadCampaignFromSupabase() {
       author: t.author || 'Archivista'
     })),
     voxDispatches: (voxDispatches || []).map((v) => ({
+      id: v.id,
+      date: v.date,
+      senderName: v.sender_name,
+      dynastyId: v.dynasty_id || null,
+      channel: v.channel,
+      title: v.title,
+      body: v.body
+    }))
+  };
+}
+
 async function syncCampaignToSupabase(data, options = {}) {
   if (!isSupabaseConfigured || !data) return;
   const { purgeMissing = false } = options;
