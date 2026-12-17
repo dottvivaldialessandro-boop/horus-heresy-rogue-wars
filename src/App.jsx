@@ -1181,7 +1181,9 @@ export default function App() {
     isSupabaseConfigured ? null : { role: 'admin', label: 'Admin (Locale)' }
   );
   const [bootLoading, setBootLoading] = useState(isSupabaseConfigured);
-  const [logoFailed, setLogoFailed] = useState(false);
+  const [logoSrcIndex, setLogoSrcIndex] = useState(0);
+  const logoCandidates = ['/logo.png', '/logo.jpg', '/logo.jpeg', '/logo.webp'];
+  const logoFailed = logoSrcIndex >= logoCandidates.length;
   const hasLoadedRemoteRef = useRef(!isSupabaseConfigured);
 
   const role = session?.role || 'guest';
@@ -1399,9 +1401,9 @@ export default function App() {
             <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-[#1A1E27] border border-[#C5A059]/60 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
               {!logoFailed ? (
                 <img
-                  src="/logo.png"
+                  src={logoCandidates[logoSrcIndex]}
                   alt="Horus Heresy: Rogue Wars"
-                  onError={() => setLogoFailed(true)}
+                  onError={() => setLogoSrcIndex((i) => i + 1)}
                   className="w-full h-full object-contain p-0.5"
                 />
               ) : (
@@ -1933,30 +1935,52 @@ function StarMapSection({
 
   const handleExpandMap = () => {
     const nextTier = (data.mapTier || 1) + 1;
-    const expansionPresets = [
-      {
-        id: `exp-hulk-${nextTier}-${Date.now()}`,
-        name: `Hulk "Omen ${nextTier === 2 ? 'Secundus' : `Anello ${nextTier}`}"`,
-        nodeCategory: nextTier === 2 ? 'space_hulk_colossal' : 'space_hulk_minor',
-        type: nextTier === 2 ? 'Space Hulk — Classe Colossale' : 'Space Hulk — Classe Minore',
-        coords: `CPZ-EXP${nextTier} // 88.4N - 14.2E`,
-        x: nextTier === 2 ? 12 : 92,
-        y: nextTier === 2 ? 18 : 84,
-        zone: `Anello Esterno ${nextTier}`,
-        description: 'Nuova anomalia cartografica rilevata dagli auspex lungo il confine espanso della Zona Proibita.',
-        connections: [data.nodes[0]?.id].filter(Boolean),
-        subUnits: [
-          { id: `su-exp-${Date.now()}-1`, name: 'Nucleo Centrale', controllerId: 'neutral', note: 'Inesplorato.' },
-          { id: `su-exp-${Date.now()}-2`, name: "Ponte d'Abbordaggio", controllerId: 'neutral', note: 'Accesso Zone Mortalis.' }
-        ]
-      }
+    const { x, y } = generateFreeCoordinates(data.nodes, nextTier);
+    const connections = findNearestNodeIds(x, y, data.nodes, 2);
+    const hulkCategories = [
+      { id: 'space_hulk_colossal', label: 'Space Hulk — Classe Colossale' },
+      { id: 'space_hulk_major', label: 'Space Hulk — Classe Maggiore' },
+      { id: 'space_hulk_minor', label: 'Space Hulk — Classe Minore' },
+      { id: 'forge_world', label: 'Mondo Forgia (Mechanicum)' },
+      { id: 'fortress_asteroid', label: 'Asteroide-Fortezza (Star Fort)' }
     ];
+    const picked = hulkCategories[(nextTier - 2) % hulkCategories.length];
+    const newId = `exp-node-${nextTier}-${Date.now()}`;
+    const newNode = {
+      id: newId,
+      name:
+        picked.id.startsWith('space_hulk')
+          ? `Hulk "Omen ${nextTier === 2 ? 'Secundus' : `Anello ${nextTier}`}"`
+          : `Settore Esterno ${nextTier}`,
+      nodeCategory: picked.id,
+      type: picked.label,
+      coords: `CPZ-EXP${nextTier} // ${x}.0N - ${y}.0E`,
+      x,
+      y,
+      zone: `Anello Esterno ${nextTier}`,
+      description:
+        'Nuova anomalia cartografica rilevata dagli auspex lungo il confine espanso della Zona Proibita.',
+      connections,
+      subUnits: [
+        { id: `su-exp-${Date.now()}-1`, name: 'Nucleo Centrale', controllerId: 'neutral', note: 'Inesplorato.' },
+        { id: `su-exp-${Date.now()}-2`, name: "Ponte d'Abbordaggio", controllerId: 'neutral', note: 'Accesso Zone Mortalis.' }
+      ]
+    };
+
     setData((prev) => ({
       ...prev,
       mapTier: nextTier,
-      nodes: [...prev.nodes, ...expansionPresets]
+      nodes: [
+        ...prev.nodes.map((n) =>
+          connections.includes(n.id)
+            ? { ...n, connections: Array.from(new Set([...(n.connections || []), newId])) }
+            : n
+        ),
+        newNode
+      ]
     }));
-    showToast(`Mappa stellare espansa all'Anello ${nextTier}!`);
+    setSelectedNodeId(newId);
+    showToast(`Mappa stellare espansa all'Anello ${nextTier}: "${newNode.name}"!`);
   };
 
   const handleChangeSubUnitController = (subUnitId, newControllerId) => {
@@ -2171,6 +2195,23 @@ function StarMapSection({
               );
             })}
           </svg>
+        </div>
+
+        {/* LEGGENDA TIPOLOGIE DI NODI */}
+        <div className="px-3 sm:px-4 py-2.5 bg-[#0F1218] border-t border-[#C5A059]/25">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="font-mono-imp text-[10px] uppercase tracking-widest text-[#C5A059] shrink-0">
+              Legenda Nodi:
+            </span>
+            {NODE_CATEGORIES.map((cat) => (
+              <div key={cat.id} className="flex items-center gap-1.5 text-[10px] text-[#D1C9BA]">
+                <svg viewBox="-12 -12 24 24" className="w-4 h-4 shrink-0">
+                  <MapNodeIconSVG category={cat.id} color="#C5A059" isPreview />
+                </svg>
+                <span>{cat.short}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
