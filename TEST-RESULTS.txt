@@ -1,0 +1,57 @@
+> horus-heresy-rogue-wars@1.1.2 test
+> node --test tests/*.test.js
+
+✔ Schema CSV e policy con tre identità (2407.616144ms)
+✔ Parser italiano, categorie ed emblemi (4.525174ms)
+✔ Mappa densamente popolata e rotte reciproche (17.812654ms)
+✔ Contatto contro NPC, scontro impossibile e Megabattle (0.577544ms)
+✔ Backup demo e mappa base (0.5947ms)
+✔ API senza token e compito non valido (0.439688ms)
+✔ Visitatore, navigazione, login locale GM, espansione, reset e riapertura (440.952387ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2680.536325
+> horus-heresy-rogue-wars@1.1.2 build
+> vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 72 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.69 kB │ gzip:  0.41 kB
+dist/assets/index-BvhXcHg_.css   24.51 kB │ gzip:  5.32 kB
+dist/assets/react-C8w-UNLI.js   141.74 kB │ gzip: 45.48 kB
+dist/assets/index-DfL7XliJ.js   193.28 kB │ gzip: 50.15 kB
+dist/assets/cloud-BrMsc3Or.js   232.72 kB │ gzip: 60.83 kB
+✓ built in 2.58s
+Chromium locale · viewport, tab, larghezza pagina e inizio del contenuto
+1366 0 1366 CARTA ASTRO-CARTOGRAFICA 
+1366 1 1366 DINASTIE (2)
+Casa Waldens
+1366 2 1366 ARCHIVIO BATTAGLIE (1/1)
+
+1366 3 1366 Tutti
+Personaggi
+Unità
+Tu
+1366 4 1366 Cronologia Globale — Coro
+1366 5 1366 Rete Astropatica — Dispac
+GM+refresh OK
+390 0 390 CARTA ASTRO-CARTOGRAFICA 
+390 1 390 DINASTIE (2)
+Casa Waldens
+390 2 390 ARCHIVIO BATTAGLIE (1/1)
+
+390 3 390 Tutti
+Personaggi
+Unità
+Tu
+390 4 390 Cronologia Globale — Coro
+390 5 390 Rete Astropatica — Dispac
+GM+refresh OK

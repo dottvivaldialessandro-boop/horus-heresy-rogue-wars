@@ -1,3 +1,4 @@
+import { useCampaign } from './useCampaign';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   isSupabaseConfigured,
@@ -5,20 +6,21 @@ import {
   getCurrentUserProfile,
   signInWithEmail,
   signOutUser,
-  uploadMediaFile,
-  loadCampaignFromSupabase,
-  syncCampaignToSupabase
+  uploadMediaFile
+
 } from './supabaseClient.js';
 
 // ============================================================================
-// PUNTO A: HELPER CHIAMATA MOTORE IA REALE (/api/archivist — GEMINI)
+// HELPER CHIAMATA MOTORE IA REALE (/api/archivist — GEMINI)
 // Con fallback locale automatico se offline o senza GEMINI_API_KEY
 // ============================================================================
 async function callArchivistAI(task, prompt, context = {}, fallbackText = '') {
   try {
+    const token=(await supabase?.auth.getSession())?.data?.session?.access_token;
+    if(!token) throw new Error('Offline');
     const res = await fetch('/api/archivist', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      signal:AbortSignal.timeout(16000), headers: {Authorization:'Bearer '+token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ task, prompt, context })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -70,6 +72,8 @@ const ZoomOut = (p) => (<SvgIcon {...p}><circle cx="11" cy="11" r="8" /><line x1
 const Maximize2 = (p) => (<SvgIcon {...p}><polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" /></SvgIcon>);
 const MapPin = (p) => (<SvgIcon {...p}><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></SvgIcon>);
 const Trash2 = (p) => (<SvgIcon {...p}><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></SvgIcon>);
+const Edit3 = (p) => (<SvgIcon {...p}><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></SvgIcon>);
+const Eye = (p) => (<SvgIcon {...p}><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></SvgIcon>);
 
 // ============================================================================
 // COSTANTI, SCHEMA VERSIONING, PROMPT STRUTTURATO E LIBRERIA EMBLEMI
@@ -168,9 +172,12 @@ TESTO DA CONVERTIRE:
 <<< INCOLLA QUI IL TUO BACKGROUND >>>`;
 
 function suggestEmblemId(categoryOrName = '') {
+  const known=SUBFACTION_CATEGORIES.slice(0,18).findIndex(cat=>String(categoryOrName).startsWith(cat));
+  if(known>=0)return ['dark_angels','emperors_children','iron_warriors','white_scars','space_wolves','imperial_fists','night_lords','blood_angels','iron_hands','world_eaters','ultramarines','dusk_raiders','thousand_sons',/luna wolves/i.test(String(categoryOrName).replace(SUBFACTION_CATEGORIES[known],''))?'luna_wolves':'sons_of_horus','word_bearers','salamanders','raven_guard','alpha_legion'][known];
   const lower = String(categoryOrName).toLowerCase();
   for (const emb of EMBLEM_LIBRARY) {
-    if (emb.keywords.some((k) => lower.includes(k))) return emb.id;
+    if (emb.id==='luna_wolves'&&lower.includes('luna wolves'))return emb.id;
+    if (emb.keywords.some((k) => new RegExp('\\b'+k.trim()+'\\b','i').test(lower) && k!=='wolves')) return emb.id;
   }
   return 'rogue_trader';
 }
@@ -179,7 +186,7 @@ function autoDetectSubfactionCategory(text = '') {
   const low = String(text).toLowerCase();
   if (!low.trim()) return null;
   if (low.includes('dusk') || low.includes('death guard') || low.includes('xiv')) return 'Legiones Astartes — XIV Death Guard / Dusk Raiders';
-  if (low.includes('luna wolves') || low.includes('sons of horus') || low.includes('xvi')) return 'Legiones Astartes — XVI Sons of Horus / Luna Wolves';
+  if (low.includes('luna wolves') || low.includes('sons of horus') || /\bxvi\b/.test(low)) return 'Legiones Astartes — XVI Sons of Horus / Luna Wolves';
   if (low.includes('alpha') || low.includes('harrowing') || low.includes('xx')) return 'Legiones Astartes — XX Alpha Legion';
   if (low.includes('dark angels')) return 'Legiones Astartes — I Dark Angels';
   if (low.includes("emperor's children") || low.includes('emperors children')) return "Legiones Astartes — III Emperor's Children";
@@ -219,8 +226,74 @@ function stripHeavyBase64ForSnapshot(campaignData) {
   };
 }
 
-// PUNTO C: Parser migliorato con fallback intelligente su sezioni/campi anche senza tag [DINASTIA]
+function extractFreeTextEntitiesAndSubfactions(rawText = '') {
+  const subfactions = [];
+  const seenSf = new Set();
+  const lines = String(rawText || '').split(/\r?\n/);
+
+  for (const line of lines) {
+    const clean = line.replace(/^[-*#>\s]+/, '').trim();
+    if (!clean) continue;
+    const detectedCat = autoDetectSubfactionCategory(clean);
+    if (detectedCat && clean.length <= 120) {
+      const sfName = clean.split(':')[0].trim();
+      const key = `${detectedCat.toLowerCase()}::${sfName.toLowerCase()}`;
+      if (!seenSf.has(key) && sfName.length > 2) {
+        seenSf.add(key);
+        subfactions.push({
+          id: `sf-free-${crypto.randomUUID()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: sfName,
+          category: detectedCat,
+          emblemId: suggestEmblemId(`${detectedCat} ${sfName}`),
+          notes: 'Estratto automaticamente dal background.'
+        });
+      }
+    }
+  }
+
+  const entities = [];
+  const seenEnt = new Set();
+  const titleRegex = /\b(Pretore|Magos|Legate(?:\s+Marshal)?|Centurione|Capit[aà]no|Lord\s+Scion|Scion|Comandante|Navigatore|Archivista|Inquisitore)\s+([A-Z][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-Z][A-Za-zÀ-ÿ'’.-]+){0,2})/g;
+  let m;
+  while ((m = titleRegex.exec(rawText)) !== null) {
+    const roleTitle = m[1].trim();
+    const personName = m[2].trim();
+    const key = personName.toLowerCase();
+    if (personName.length > 2 && !seenEnt.has(key) && entities.length < 12) {
+      seenEnt.add(key);
+      entities.push({
+        id: `char-free-${crypto.randomUUID()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'character',
+        name: personName,
+        role: roleTitle,
+        status: 'Attivo',
+        bio: `Citato nel background come ${roleTitle}.`
+      });
+    }
+  }
+
+  const unitRegex = /\b((?:\d+[ªa°]\s+)?(?:Compagnia|Coorte|Battaglione|Squadra|Flotta|Incrociatore(?:\s+pesante|\s+d'Assalto)?|Fregata|Cacciatorpediniere|Reggimento|Tercio)\s+(?:["«][^"»]+["»]|[A-Z][A-Za-zÀ-ÿ0-9'’-]+(?:\s+[A-Z][A-Za-zÀ-ÿ0-9'’-]+){0,2}))/g;
+  while ((m = unitRegex.exec(rawText)) !== null) {
+    const unitName = m[1].trim();
+    const key = unitName.toLowerCase();
+    if (unitName.length > 4 && !seenEnt.has(key) && entities.length < 18) {
+      seenEnt.add(key);
+      entities.push({
+        id: `unit-free-${crypto.randomUUID()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'unit',
+        name: unitName,
+        role: 'Formazione / Vascello',
+        status: 'Attivo',
+        bio: 'Unità o vascello rilevato nel background.'
+      });
+    }
+  }
+
+  return { subfactions, entities };
+}
+
 function parseStructuredPromptOutput(rawText = '') {
+  rawText=rawText.replace(/\[UNITÀ\]/gi,'[UNITA]').replace(/^\s*Punto di partenza\s*:/gim,'LuogoPartenza:').replace(/^\s*Nave ammiraglia\s*:/gim,'Ammiraglia:').replace(/^\s*Rogue Trader Primus\s*:/gim,'Primus:');
   const hasTag = /\[DINASTIA\]|\[SOTTOFAZIONI\]|\[PERSONAGGI\]|\[UNITA\]|\[WIKI\]/i.test(rawText);
   if (!hasTag) {
     const fields = {};
@@ -246,7 +319,15 @@ function parseStructuredPromptOutput(rawText = '') {
       }
     }
     if (buffer.join('\n').trim()) sections.push({ title: currentTitle, content: buffer.join('\n').trim() });
-    return { isStructured: false, fields, sections };
+
+    const freeExtracted = extractFreeTextEntitiesAndSubfactions(rawText);
+    return {
+      isStructured: false,
+      fields,
+      subfactions: freeExtracted.subfactions,
+      entities: freeExtracted.entities,
+      sections
+    };
   }
 
   const getBlock = (tag) => {
@@ -274,7 +355,7 @@ function parseStructuredPromptOutput(rawText = '') {
       if (seenSf.has(dedupeKey)) return;
       seenSf.add(dedupeKey);
       subfactions.push({
-        id: `sf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `sf-${crypto.randomUUID()}-${Math.random().toString(36).slice(2, 6)}`,
         name: parts[0],
         category: SUBFACTION_CATEGORIES.includes(cat) ? cat : autoDetectSubfactionCategory(cat) || 'Altro / Forza Domestica',
         emblemId: suggestEmblemId(`${cat} ${parts[0]}`),
@@ -291,7 +372,7 @@ function parseStructuredPromptOutput(rawText = '') {
         const parts = line.replace(/^-\s*/, '').split('|').map((s) => s.trim());
         if (!parts[0]) return;
         entities.push({
-          id: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: `${kind}-${crypto.randomUUID()}-${Math.random().toString(36).slice(2, 6)}`,
           kind,
           name: parts[0],
           role: parts[1] || (kind === 'unit' ? 'Unità Nominativa' : 'Ufficiale'),
@@ -340,7 +421,9 @@ function getFactionPresenceNodeIds(nodes, factionId) {
 function getContactNodesForBattle(nodes, sideAIds, sideBIds, isMegabattle, realDynastyIds) {
   const realA = sideAIds.filter((id) => realDynastyIds.has(id));
   const realB = sideBIds.filter((id) => realDynastyIds.has(id));
-  if (realA.length === 0 || realB.length === 0) return nodes;
+  if(!realA.length&&!realB.length)return [];
+  if(sideAIds.some(id=>sideBIds.includes(id)))return [];
+  if (!realA.length || !realB.length) isMegabattle=true;
 
   if (isMegabattle) {
     const allReachable = new Set();
@@ -348,7 +431,7 @@ function getContactNodesForBattle(nodes, sideAIds, sideBIds, isMegabattle, realD
       getFactionPresenceNodeIds(nodes, fid).reachable.forEach((id) => allReachable.add(id));
     });
     const filtered = nodes.filter((n) => allReachable.has(n.id));
-    return filtered.length > 0 ? filtered : nodes;
+    return filtered;
   }
 
   const presA = getFactionPresenceNodeIds(nodes, realA[0]);
@@ -485,12 +568,12 @@ const NODE_CATEGORIES = [
 ];
 
 // ============================================================================
-// PUNTO B: UPLOAD MEDIA SU SUPABASE STORAGE (CON FALLBACK BASE64 LOCALE)
+// UPLOAD MEDIA SU SUPABASE STORAGE (CON FALLBACK BASE64 LOCALE)
 // ============================================================================
 function compressImageFile(file, maxSize = 1080, quality = 0.8) {
-  return new Promise((resolve) => {
+  return new Promise((resolve,reject) => {
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onerror=reader.onabort=()=>reject(new Error('File illeggibile')); reader.onload = (ev) => {
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
@@ -514,7 +597,7 @@ function compressImageFile(file, maxSize = 1080, quality = 0.8) {
         ctx.drawImage(img, 0, 0, width, height);
         resolve(canvas.toDataURL('image/jpeg', quality));
       };
-      img.onerror = () => resolve(String(ev.target.result));
+      img.onerror = () => reject(new Error('Immagine non valida'));
       img.src = String(ev.target.result);
     };
     reader.readAsDataURL(file);
@@ -530,8 +613,9 @@ async function uploadImageSmart(file, folder = 'uploads', maxSize = 1080, qualit
       // Fallback locale se bucket o policy mancanti
     }
   }
+  if(isSupabaseConfigured)window.alert('Storage non raggiungibile. La copia compressa sarà inclusa nei dati della campagna.');
   const dataUrl = await compressImageFile(file, maxSize, quality);
-  return { url: dataUrl, storedInCloud: false };
+  if(dataUrl.length>800000)throw Error("Immagine troppo pesante. Riducila e riprova."); return { url: dataUrl, storedInCloud: false };
 }
 
 // ============================================================================
@@ -950,7 +1034,7 @@ function migrateCampaignData(saved) {
     mapTier: saved.mapTier || 1,
     dynasties: Array.isArray(saved.dynasties)
       ? saved.dynasties.map((d) => ({
-          emblemId: d.emblemId || 'rogue_trader',
+          ...d, emblemId: d.emblemId || 'rogue_trader',
           bannerUrl: d.bannerUrl || '',
           groupPhotoUrl: d.groupPhotoUrl || '',
           subfactions: Array.isArray(d.subfactions)
@@ -960,19 +1044,19 @@ function migrateCampaignData(saved) {
                 ...sf
               }))
             : [],
-          ...d
+
         }))
       : [],
     characters: Array.isArray(saved.characters)
       ? saved.characters.map((c) => ({
-          kind: c.kind || 'character',
+          ...c, kind: c.kind || 'character',
           imageUrl: c.imageUrl || '',
           honors: Array.isArray(c.honors) ? c.honors : [],
-          ...c
+
         }))
       : [],
-    nodes: Array.isArray(saved.nodes) ? saved.nodes : CLEAN_BASE_NODES,
-    battles: Array.isArray(saved.battles) ? saved.battles.map((b) => ({ imageUrl: '', ...b })) : [],
+    nodes: Array.isArray(saved.nodes) ? normalizeRoutes(saved.nodes) : CLEAN_BASE_NODES,
+    battles: Array.isArray(saved.battles) ? saved.battles.map((b) => ({ imageUrl: '', ...b, summary:b.summary||'', characterIds:b.characterIds||[] })) : [],
     timelineEvents: Array.isArray(saved.timelineEvents) ? saved.timelineEvents : [],
     voxDispatches: Array.isArray(saved.voxDispatches) ? saved.voxDispatches : []
   };
@@ -998,19 +1082,22 @@ function extractLocationsFromWikiText(text = '') {
 }
 
 function generateFreeCoordinates(existingNodes, mapTier = 1) {
-  const spread = mapTier === 1 ? 100 : mapTier === 2 ? 128 : 156;
+  const spread = mapTier === 1 ? 100 : mapTier === 2 ? 128 : 156+Math.max(0,mapTier-3)*20;
   const minX = 50 - spread * 0.42;
   const maxX = 50 + spread * 0.42;
   const minY = 50 - spread * 0.4;
   const maxY = 50 + spread * 0.4;
 
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let attempt = 0; attempt < 35; attempt++) {
     const x = Math.round(minX + Math.random() * (maxX - minX));
     const y = Math.round(minY + Math.random() * (maxY - minY));
     const tooClose = existingNodes.some((n) => Math.hypot(n.x - x, n.y - y) < 16);
     if (!tooClose) return { x, y };
   }
-  return { x: Math.round(20 + Math.random() * 60), y: Math.round(20 + Math.random() * 60) };
+  for(let ring=0;;ring++) for(let i=0;i<32;i++){
+    const r=16*ring,x=Math.round(50+r*Math.cos(i*Math.PI/16)),y=Math.round(50+r*Math.sin(i*Math.PI/16));
+    if(existingNodes.every(n=>Math.hypot(n.x-x,n.y-y)>=16))return {x,y};
+  }
 }
 
 function findNearestNodeIds(x, y, existingNodes, count = 2) {
@@ -1067,6 +1154,8 @@ function WikiText({ text, entities, onNavigate }) {
   );
 }
 
+const shipClassRegex = /^(?:incrociatore(?:\s+pesante|\s+d'assalto|\s+da\s+battaglia)?|fregata|cacciatorpediniere|trasporto|corazzata|vanguardia|nave\s+di\s+linea)/i;
+
 function WikiRichBlocks({ content, entities, onNavigate }) {
   const lines = String(content || '').split(/\r?\n/);
   const blocks = [];
@@ -1094,6 +1183,24 @@ function WikiRichBlocks({ content, entities, onNavigate }) {
       while (i < lines.length && (lines[i].trim().startsWith('- ') || lines[i].trim().startsWith('* '))) { items.push(lines[i].trim().replace(/^[-*]\s+/, '')); i++; }
       blocks.push({ type: 'list', items });
       continue;
+    }
+    const l1 = lines[i + 1]?.trim() || '';
+    const l2 = lines[i + 2]?.trim() || '';
+    if (raw && !raw.startsWith('#') && shipClassRegex.test(l1) && l2) {
+      const fleetRows = [];
+      while (i + 2 < lines.length) {
+        const nName = lines[i]?.trim() || '';
+        const nClass = lines[i + 1]?.trim() || '';
+        const nDesc = lines[i + 2]?.trim() || '';
+        if (!nName || !shipClassRegex.test(nClass) || !nDesc) break;
+        fleetRows.push([nName, nClass, nDesc]);
+        i += 3;
+        while (i < lines.length && !lines[i].trim()) i++;
+      }
+      if (fleetRows.length > 0) {
+        blocks.push({ type: 'table', headers: ['Vascello / Formazione', 'Classe', 'Ruolo Operativo'], rows: fleetRows });
+        continue;
+      }
     }
     blocks.push({ type: 'p', text: raw });
     i++;
@@ -1139,17 +1246,39 @@ function StatusBadge({ status, large = false }) {
   );
 }
 
+// Bug 4 fix: reset automatico di imgFailed quando cambia src
+function BrandLogo({ src = '/logo.png', className = 'w-10 h-10 sm:w-11 sm:h-11' }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
+  if (imgFailed || !src) {
+    return (
+      <div className={`${className} rounded-lg bg-[#1A1E27] border border-[#C5A059]/60 flex items-center justify-center shrink-0 shadow-inner`}>
+        <HeraldryEmblemSVG emblemId="rogue_trader" color="#C5A059" className="w-8 h-8" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt="Horus Heresy: Rogue Wars"
+      onError={() => setImgFailed(true)}
+      className={`${className} rounded-lg object-cover bg-[#1A1E27] border border-[#C5A059]/60 shrink-0 shadow-inner`}
+    />
+  );
+}
+
 // ============================================================================
 // APP PRINCIPALE
 // ============================================================================
 export default function App() {
-  const [data, setData] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return migrateCampaignData(JSON.parse(saved));
-    } catch { /* fallback */ }
-    return DEMO_INITIAL_DATA;
-  });
+  const {data,setData,session,state,failed,recovery,recover,load,login,logout}=useCampaign(()=>{
+    if(isSupabaseConfigured)return {...CLEAN_CAMPAIGN_DATA,nodes:[],timelineEvents:[],voxDispatches:[]};
+    try{const saved=localStorage.getItem(STORAGE_KEY);if(saved)return migrateCampaignData(JSON.parse(saved))}catch{}
+    return migrateCampaignData(DEMO_INITIAL_DATA);
+  },migrateCampaignData,STORAGE_KEY);
 
   const [snapshots, setSnapshots] = useState(() => {
     try {
@@ -1158,46 +1287,18 @@ export default function App() {
     } catch { return []; }
   });
   const [snapshotLabel, setSnapshotLabel] = useState('');
-  const [isLoadingCloud, setIsLoadingCloud] = useState(isSupabaseConfigured);
 
   const [toast, setToast] = useState(null);
+  const toastTimer=useRef();
+  useEffect(()=>()=>clearTimeout(toastTimer.current),[]);
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
+    clearTimeout(toastTimer.current);toastTimer.current=setTimeout(() => setToast(null), 4000);
   };
 
-  const [session, setSession] = useState(null);
   const role = session?.role || 'guest';
+  useEffect(()=>{if(failed)setToast(null)},[failed]);
   const isLoggedIn = role === 'admin' || role === 'player';
-
-  useEffect(() => {
-    if (!isSupabaseConfigured) { setIsLoadingCloud(false); return; }
-    let mounted = true;
-    (async () => {
-      try {
-        const [profile, cloudData] = await Promise.all([getCurrentUserProfile(), loadCampaignFromSupabase()]);
-        if (!mounted) return;
-        if (profile) setSession(profile);
-        if (cloudData && cloudData.nodes?.length > 0) setData(migrateCampaignData(cloudData));
-      } catch (err) {
-        if (mounted) showToast(`Errore connessione Supabase: ${err.message}`, 'error');
-      } finally {
-        if (mounted) setIsLoadingCloud(false);
-      }
-    })();
-    return () => { mounted = false; };
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      showToast('Attenzione: quota localStorage piena! Esporta un Backup JSON.', 'error');
-    }
-    if (!isSupabaseConfigured || !isLoggedIn || isLoadingCloud) return;
-    const timer = setTimeout(() => { syncCampaignToSupabase(data).catch(() => {}); }, 800);
-    return () => clearTimeout(timer);
-  }, [data, isLoggedIn, isLoadingCloud]);
 
   useEffect(() => {
     try {
@@ -1251,39 +1352,16 @@ export default function App() {
     else if (entity.type === 'battle') { setSelectedBattleId(entity.id); setActiveTab('battles'); }
   };
 
-  // PUNTO E: Helper cancellazione reale su Supabase
-  const deleteFromSupabaseTable = async (table, id) => {
-    if (!isSupabaseConfigured || !supabase || !id) return;
-    try { await supabase.from(table).delete().eq('id', id); } catch { /* ignore */ }
-  };
-
-  // FIX RESET REALE SU SUPABASE: svuota le tabelle cloud prima di ricaricare CLEAN_CAMPAIGN_DATA
-  const wipeCampaignOnSupabase = async () => {
-    if (!isSupabaseConfigured || !supabase) return;
-    try {
-      await Promise.all([
-        supabase.from('vox_dispatches').delete().neq('id', '__none__'),
-        supabase.from('timeline_events').delete().neq('id', '__none__'),
-        supabase.from('battles').delete().neq('id', '__none__'),
-        supabase.from('characters').delete().neq('id', '__none__')
-      ]);
-      await supabase.from('dynasties').delete().neq('id', '__none__');
-      await supabase.from('map_nodes').delete().neq('id', '__none__');
-      await syncCampaignToSupabase(CLEAN_CAMPAIGN_DATA);
-    } catch (err) {
-      showToast(`Errore reset su Supabase: ${err.message}`, 'error');
-    }
-  };
-
   const handleLogout = async () => {
-    if (isSupabaseConfigured) { try { await signOutUser(); } catch { /* ignore */ } }
-    setSession(null);
+    try{await signOutUser()}catch(error){showToast(error.message,'error');return}
+    logout();
+
     showToast('Disconnesso. Modalità Visitatore Pubblico (sola lettura).', 'info');
   };
 
   const handleSaveSnapshot = () => {
     const label = snapshotLabel.trim() || `Versione ${snapshots.length + 1} (${new Date().toLocaleDateString('it-IT')})`;
-    const newSnap = { id: `snap-${Date.now()}`, label, createdAt: new Date().toLocaleString('it-IT'), payload: stripHeavyBase64ForSnapshot(data) };
+    const newSnap = { id: `snap-${crypto.randomUUID()}`, label, createdAt: new Date().toLocaleString('it-IT'), payload: stripHeavyBase64ForSnapshot(data) };
     setSnapshots((prev) => [newSnap, ...prev].slice(0, 10));
     setSnapshotLabel('');
     showToast(`Istantanea leggera "${label}" salvata.`);
@@ -1291,7 +1369,7 @@ export default function App() {
 
   const handleRestoreSnapshot = (snap) => {
     if (!snap?.payload) return;
-    setData(migrateCampaignData(snap.payload));
+    if(!window.confirm('Ripristinare la versione senza le immagini locali escluse?'))return; setData(migrateCampaignData(snap.payload),true);
     setShowResetModal(false);
     showToast(`Campagna ripristinata alla versione "${snap.label}".`, 'info');
   };
@@ -1320,33 +1398,26 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        setData(migrateCampaignData(JSON.parse(String(reader.result))));
+        const raw=JSON.parse(String(reader.result));
+        validateBackup(raw);
+        if(!window.confirm('Sostituire la campagna corrente con il backup?'))return;
+        setData(migrateCampaignData(raw),true);
         showToast('Backup importato e migrato con successo.');
-      } catch { showToast('File di backup JSON non valido.', 'error'); }
+      } catch (error) { showToast(error.message, 'error'); }
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
-  const handleLaunchCleanCampaign = async () => {
-    if (isSupabaseConfigured && isLoggedIn) {
-      await wipeCampaignOnSupabase();
-    }
-    setData(CLEAN_CAMPAIGN_DATA);
-    setSelectedDynastyId('');
-    setSelectedBattleId('');
-    setSelectedCharId('');
-    setSelectedNodeId(CLEAN_BASE_NODES[0]?.id || '');
+  const reset = async wipe => {
+    if(role!=='admin'||!window.confirm(wipe?'Azzerare la campagna e cancellare tutte le istantanee locali?':'Azzerare la campagna conservando le istantanee?'))return;
+    if(!await setData(structuredClone(CLEAN_CAMPAIGN_DATA),true))return;
+    if(wipe)setSnapshots([]);
     setShowResetModal(false);
-    showToast('Campagna ripristinata da zero (anche su Supabase): mappa base pulita pronta.', 'info');
+    showToast('Campagna azzerata.');
   };
-
-  const handleWipeAllSaves = async () => {
-    setSnapshots([]);
-    try { localStorage.removeItem(SNAPSHOTS_KEY); localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-    await handleLaunchCleanCampaign();
-    showToast('Tutti i salvataggi e le istantanee sono stati cancellati.', 'info');
-  };
+  const handleLaunchCleanCampaign=()=>reset(false);
+  const handleWipeAllSaves=()=>reset(true);
 
   const navItems = [
     { id: 'map', label: 'Mappa', fullLabel: 'Mappa Stellare', icon: Compass },
@@ -1359,6 +1430,25 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">{state}
+        {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
+      </div>
+      {(state==='Salvataggio'||state==='Caricamento'||failed||recovery) &&
+        <div className="fixed inset-0 z-[100] bg-black/80 grid place-items-center">
+          <div className="max-w-md p-5 space-y-4 rounded bg-[#161920]">
+            {recovery?<form className="space-y-3" onSubmit={async e=>{
+              e.preventDefault();const password=e.currentTarget.elements.password.value;
+              const {error}=await supabase.auth.updateUser({password});
+              if(error)return window.alert(error.message);
+              recover(false);load();
+            }}><h2>Nuova password</h2><input name="password" autoComplete="new-password" type="password" required minLength={8} className="text-black p-2"/><button className="block">Salva password</button></form>:
+            <><p>{state}</p>{failed&&<>
+              <p>La modifica è solo in memoria. Salva una copia prima di ricaricare.</p>
+              <button onClick={handleExportBackup} className="underline">Esporta copia JSON</button>
+              <button onClick={()=>{if(window.confirm('Scartare la copia locale e rileggere il server?'))load()}} className="ml-3 underline">Ricarica server</button>
+            </>}</>}
+          </div>
+        </div>}
       <style>{`
         .font-imperial { font-family: Georgia, "Times New Roman", serif; }
         .font-mono-imp { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
@@ -1370,7 +1460,7 @@ export default function App() {
         }
       `}</style>
 
-      {toast && (
+      {toast && !failed && state!=='Salvataggio' && (
         <div className={`fixed bottom-4 right-4 z-[70] max-w-sm px-4 py-3 rounded-lg border shadow-2xl text-xs font-medium backdrop-blur-md ${toast.type === 'error' ? 'bg-[#2A1215]/95 border-[#8A1C1C] text-red-200' : toast.type === 'info' ? 'bg-[#161B24]/95 border-[#C5A059]/60 text-[#E6C987]' : 'bg-[#13221C]/95 border-emerald-500/50 text-emerald-200'}`}>
           {toast.msg}
         </div>
@@ -1379,12 +1469,10 @@ export default function App() {
       <header className="sticky top-0 z-40 bg-[#12151B]/95 backdrop-blur-md border-b border-[#C5A059]/30">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-[#1A1E27] border border-[#C5A059]/60 flex items-center justify-center shrink-0 shadow-inner">
-              <HeraldryEmblemSVG emblemId="rogue_trader" color="#C5A059" className="w-8 h-8" />
-            </div>
+            <BrandLogo src="/logo.png" className="w-10 h-10 sm:w-11 sm:h-11" />
             <div className="min-w-0">
-              <h1 className="font-imperial text-sm sm:text-lg font-bold tracking-wider text-[#E6C987] truncate">HORUS HERESY: ROGUE WARS</h1>
-              <p className="font-mono-imp text-[9px] sm:text-[11px] text-[#9CA3AF] uppercase tracking-widest truncate">Una campagna narrativa di Horus Heresy · Coronid Prohibition Zone</p>
+              <h1 className="font-imperial text-[11px] sm:text-lg font-bold tracking-wider text-[#E6C987] sm:truncate">HORUS HERESY: ROGUE WARS</h1>
+              <p className="font-mono-imp hidden sm:block text-[11px] text-[#9CA3AF] uppercase tracking-widest truncate">Una campagna narrativa di Horus Heresy · Coronid Prohibition Zone</p>
             </div>
           </div>
 
@@ -1442,22 +1530,71 @@ export default function App() {
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
         {activeTab === 'map' && (
-          <StarMapSection data={data} setData={setData} role={role} selectedNodeId={selectedNodeId} setSelectedNodeId={setSelectedNodeId} onOpenAddNode={() => setShowAddNodeModal(true)} onSelectBattle={(id) => { setSelectedBattleId(id); setActiveTab('battles'); }} showToast={showToast} />
+          <StarMapSection
+            data={data}
+            setData={setData}
+            role={role}
+            selectedNodeId={selectedNodeId}
+            setSelectedNodeId={setSelectedNodeId}
+            onOpenAddNode={() => setShowAddNodeModal(true)}
+            
+            onSelectBattle={(id) => { setSelectedBattleId(id); setActiveTab('battles'); }}
+            showToast={showToast}
+          />
         )}
         {activeTab === 'wiki' && (
-          <WikiSection data={data} setData={setData} role={role} session={session} isLoggedIn={isLoggedIn} selectedDynastyId={selectedDynastyId} setSelectedDynastyId={setSelectedDynastyId} allEntities={allEntities} onNavigate={handleCrossLinkNavigate} onOpenDynastyWizard={() => setShowDynastyWizard(true)} onOpenSubfactionModal={() => setShowSubfactionModal(true)} onOpenCharModal={(kind) => setCharModalKind(kind)} showToast={showToast} />
+          <WikiSection
+            data={data}
+            setData={setData}
+            role={role}
+            session={session}
+            isLoggedIn={isLoggedIn}
+            selectedDynastyId={selectedDynastyId}
+            setSelectedDynastyId={setSelectedDynastyId}
+            allEntities={allEntities}
+            onNavigate={handleCrossLinkNavigate}
+            onOpenDynastyWizard={() => setShowDynastyWizard(true)}
+            onOpenSubfactionModal={() => setShowSubfactionModal(true)}
+            onOpenCharModal={(kind) => setCharModalKind(kind)}
+            
+            showToast={showToast}
+          />
         )}
         {activeTab === 'battles' && (
-          <BattlesSection data={data} setData={setData} isLoggedIn={isLoggedIn} selectedBattleId={selectedBattleId} setSelectedBattleId={setSelectedBattleId} allEntities={allEntities} onNavigate={handleCrossLinkNavigate} onOpenBattleWizard={() => setShowBattleWizard(true)} showToast={showToast} />
+          <BattlesSection session={session}
+            data={data}
+            setData={setData}
+            role={role}
+            isLoggedIn={isLoggedIn}
+            selectedBattleId={selectedBattleId}
+            setSelectedBattleId={setSelectedBattleId}
+            allEntities={allEntities}
+            onNavigate={handleCrossLinkNavigate}
+            onOpenBattleWizard={() => setShowBattleWizard(true)}
+            
+            showToast={showToast}
+          />
         )}
         {activeTab === 'characters' && (
-          <CharactersSection data={data} setData={setData} role={role} session={session} selectedCharId={selectedCharId} setSelectedCharId={setSelectedCharId} allEntities={allEntities} onNavigate={handleCrossLinkNavigate} onSelectBattle={(id) => { setSelectedBattleId(id); setActiveTab('battles'); }} showToast={showToast} />
+          <CharactersSection
+            data={data}
+            setData={setData}
+            role={role}
+            session={session}
+            selectedCharId={selectedCharId}
+            setSelectedCharId={setSelectedCharId}
+            allEntities={allEntities}
+            onNavigate={handleCrossLinkNavigate}
+            onSelectBattle={(id) => { setSelectedBattleId(id); setActiveTab('battles'); }}
+            
+            showToast={showToast}
+          />
         )}
         {activeTab === 'timeline' && (
-          <TimelineSection data={data} setData={setData} role={role} isLoggedIn={isLoggedIn} allEntities={allEntities} onNavigate={handleCrossLinkNavigate} onSelectBattle={(id) => { setSelectedBattleId(id); setActiveTab('battles'); }} onDeleteEvent={(id) => deleteFromSupabaseTable('timeline_events', id)} showToast={showToast} />
+          <TimelineSection data={data} setData={setData} role={role} isLoggedIn={isLoggedIn} allEntities={allEntities} onNavigate={handleCrossLinkNavigate} onSelectBattle={(id) => { setSelectedBattleId(id); setActiveTab('battles'); }}  showToast={showToast} />
         )}
         {activeTab === 'vox' && (
-          <VoxSection data={data} setData={setData} role={role} session={session} isLoggedIn={isLoggedIn} allEntities={allEntities} onNavigate={handleCrossLinkNavigate} onDeleteVox={(id) => deleteFromSupabaseTable('vox_dispatches', id)} showToast={showToast} />
+          <VoxSection data={data} setData={setData} role={role} session={session} isLoggedIn={isLoggedIn} allEntities={allEntities} onNavigate={handleCrossLinkNavigate}  showToast={showToast} />
         )}
       </main>
 
@@ -1468,7 +1605,7 @@ export default function App() {
         </div>
       </footer>
 
-      {showLoginModal && <LoginModal data={data} onClose={() => setShowLoginModal(false)} onLogin={(newSession) => { setSession(newSession); setShowLoginModal(false); showToast(`Accesso effettuato come ${newSession.label}.`); }} />}
+      {showLoginModal && <LoginModal data={data} onClose={() => setShowLoginModal(false)} onLogin={(newSession) => { login(newSession); setShowLoginModal(false); showToast(`Accesso effettuato come ${newSession.label}.`); }} />}
 
       {showResetModal && (
         <ModalWrapper title="Strumenti GM — Versioni, Salvataggi & Reset" onClose={() => setShowResetModal(false)} wide>
@@ -1537,11 +1674,11 @@ export default function App() {
               } else if (nodeAction?.type === 'claim_existing' && nodeAction.nodeId) {
                 updatedNodes = updatedNodes.map((n) => {
                   if (n.id !== nodeAction.nodeId) return n;
-                  return { ...n, subUnits: n.subUnits.map((su, idx) => (idx === 0 && su.controllerId === 'neutral' ? { ...su, controllerId: newDynasty.id, note: `Testa di ponte iniziale di ${newDynasty.name}.` } : su)) };
+                  return { ...n, subUnits: n.subUnits.map((su, idx) => (idx === n.subUnits.findIndex(s=>s.controllerId==="neutral") && su.controllerId === 'neutral' ? { ...su, controllerId: newDynasty.id, note: `Testa di ponte iniziale di ${newDynasty.name}.` } : su)) };
                 });
               }
               const launchEvent = {
-                id: `tl-dyn-${Date.now()}`,
+                id: `tl-dyn-${crypto.randomUUID()}`,
                 date: '014.M31',
                 category: 'Nuova Dinastia',
                 title: `Ingresso di ${newDynasty.name} nella Coronid Prohibition Zone`,
@@ -1557,15 +1694,7 @@ export default function App() {
                 timelineEvents: [launchEvent, ...prev.timelineEvents]
               };
             });
-            setSession((prev) => {
-              if (prev && prev.role === 'player' && !prev.dynastyId) {
-                if (isSupabaseConfigured && supabase && prev.userId) {
-                  supabase.from('profiles').update({ dynasty_id: newDynasty.id, display_name: newDynasty.name }).eq('id', prev.userId);
-                }
-                return { ...prev, dynastyId: newDynasty.id, label: newDynasty.name };
-              }
-              return prev;
-            });
+
             setSelectedDynastyId(newDynasty.id);
             if (nodeAction?.node?.id) setSelectedNodeId(nodeAction.node.id);
             else if (nodeAction?.nodeId) setSelectedNodeId(nodeAction.nodeId);
@@ -1584,7 +1713,7 @@ export default function App() {
       )}
 
       {showBattleWizard && (
-        <BattleWizardModal
+        <BattleWizardModal session={session}
           data={data}
           onClose={() => setShowBattleWizard(false)}
           onCreate={(newBattle, statusUpdates, conquestUpdate) => {
@@ -1613,7 +1742,7 @@ export default function App() {
 }
 
 // ============================================================================
-// SEZIONE 1: MAPPA STELLARE INTERATTIVA
+// SEZIONE 1: MAPPA STELLARE INTERATTIVA (ESPANSIONE VARIA + LEGENDA + DELETE)
 // ============================================================================
 function MapNodeIconSVG({ category, color, isPreview = false }) {
   const s = isPreview ? 1 : 0.36;
@@ -1633,7 +1762,7 @@ function MapNodeIconSVG({ category, color, isPreview = false }) {
   );
 }
 
-function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId, onOpenAddNode, onSelectBattle, showToast }) {
+function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId, onOpenAddNode, onDeleteNode, onSelectBattle, showToast }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -1656,26 +1785,72 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
 
   const handleExpandMap = () => {
     const nextTier = (data.mapTier || 1) + 1;
-    const expansionPresets = [
-      {
-        id: `exp-hulk-${nextTier}`,
-        name: `Hulk "Omen ${nextTier === 2 ? 'Secundus' : 'Tertius'}"`,
-        nodeCategory: nextTier === 2 ? 'space_hulk_colossal' : 'space_hulk_minor',
-        type: nextTier === 2 ? 'Space Hulk — Classe Colossale' : 'Space Hulk — Classe Minore',
-        coords: `CPZ-EXP${nextTier} // 88.4N - 14.2E`,
-        x: nextTier === 2 ? 12 : 92,
-        y: nextTier === 2 ? 18 : 84,
-        zone: `Anello Esterno ${nextTier}`,
-        description: 'Nuova anomalia cartografica rilevata dagli auspex lungo il confine espanso della Zona Proibita.',
-        connections: [data.nodes[0]?.id].filter(Boolean),
-        subUnits: [
-          { id: `su-exp-${Date.now()}-1`, name: 'Nucleo Centrale', controllerId: 'neutral', note: 'Inesplorato.' },
-          { id: `su-exp-${Date.now()}-2`, name: "Ponte d'Abbordaggio", controllerId: 'neutral', note: 'Accesso Zone Mortalis.' }
-        ]
-      }
+    const pool = [
+      { title: 'Avamposto Bastione', catId: 'fortress_asteroid', zone: `Anello Esterno ${nextTier}`, desc: 'Bastione fortificato lungo le rotte esterne della Coronid Prohibition Zone.' },
+      { title: 'Faro di Contenimento', catId: 'astropathic_relay', zone: `Anello Esterno ${nextTier}`, desc: 'Ripetitore astropatico e stazione di controllo per i convogli del settore.' },
+      { title: 'Fonderia Relitto', catId: 'forge_world', zone: `Anello Esterno ${nextTier}`, desc: 'Complesso industriale e cantieri semidistrutti contesi dai tecnici del Mechanicum.' },
+      { title: 'Hulk Errante', catId: 'space_hulk_minor', zone: `Anello Esterno ${nextTier}`, desc: 'Conglomerato di scafi alla deriva emerso dalle correnti del perimetro.' }
     ];
-    setData((prev) => ({ ...prev, mapTier: nextTier, nodes: [...prev.nodes, ...expansionPresets] }));
-    showToast(`Mappa stellare espansa all'Anello ${nextTier}!`);
+
+    const workingNodes = [...data.nodes];
+    const createdNodes = [];
+    for (let idx = 0; idx < 2; idx++) {
+      const omen=idx===0 && (nextTier===2||nextTier===3);
+      const preset = omen ? {
+        title:nextTier===2?'Hulk "Omen Secundus"':'Hulk "Omen Tertius"',
+        catId:nextTier===2?'space_hulk_colossal':'space_hulk_minor',
+        zone:'Anello Esterno '+nextTier,
+        desc:'Nuova anomalia cartografica rilevata dagli auspex lungo il confine espanso della Zona Proibita.'
+      } : pool[(nextTier + idx) % pool.length];
+      const catObj = NODE_CATEGORIES.find((c) => c.id === preset.catId) || NODE_CATEGORIES[0];
+      const { x, y } = generateFreeCoordinates(workingNodes, nextTier);
+      const connections = findNearestNodeIds(x, y, workingNodes, 2);
+      const newNode = {
+        id: `exp-t${nextTier}-${crypto.randomUUID()}-${idx}`,
+        name: omen ? preset.title : `${preset.title} ${nextTier}.${idx + 1}`,
+        nodeCategory: catObj.id,
+        type: catObj.label,
+        coords: `CPZ-E${nextTier} // ${x}.0N - ${y}.0E`,
+        x,
+        y,
+        zone: preset.zone,
+        description: preset.desc,
+        connections,
+        subUnits: [
+          { id: `su-e${nextTier}-${crypto.randomUUID()}-${idx}-1`, name: omen?'Nucleo Centrale':'Settore Operativo Primario', controllerId: 'neutral', note: 'Non rivendicato.' },
+          { id: `su-e${nextTier}-${crypto.randomUUID()}-${idx}-2`, name: omen?"Ponte d'Abbordaggio":'Perimetro Orbitale', controllerId: 'neutral', note: 'Controllo da stabilire.' }
+        ]
+      };
+      workingNodes.push(newNode);
+      createdNodes.push(newNode);
+    }
+
+    setData((prev) => {
+      const linkedExisting = prev.nodes.map((n) => {
+        const extraConns = createdNodes.filter((cn) => cn.connections.includes(n.id)).map((cn) => cn.id);
+        return extraConns.length ? { ...n, connections: Array.from(new Set([...(n.connections || []), ...extraConns])) } : n;
+      });
+      return { ...prev, mapTier: nextTier, nodes: normalizeRoutes([...linkedExisting, ...createdNodes]) };
+    });
+    showToast(`Mappa stellare espansa all'Anello ${nextTier} (+${createdNodes.length} nodi vari).`);
+  };
+
+  // Bug 2 fix: scollega anche le battaglie dal nodo eliminato per evitare riferimenti orfani
+  const handleDeleteCurrentNode = () => {
+    if (role !== 'admin' || !selectedNode || data.nodes.length <= 1) return;
+    if(!window.confirm('Eliminare il nodo e scollegarne le cronache?'))return;
+    const targetId = selectedNode.id;
+    setData((prev) => ({
+      ...prev,
+      nodes: prev.nodes
+        .filter((n) => n.id !== targetId)
+        .map((n) => ({ ...n, connections: (n.connections || []).filter((cid) => cid !== targetId) })),
+      dynasties:prev.dynasties.map(d=>d.startingNodeId===targetId?{...d,startingNodeId:null}:d),
+      timelineEvents:prev.timelineEvents.map(t=>t.relatedNodeId===targetId?{...t,relatedNodeId:null}:t),
+      battles: (prev.battles || []).map((b) => (b.nodeId === targetId ? { ...b, nodeId: null } : b))
+    }));
+    onDeleteNode?.(targetId);
+    showToast(`Nodo "${selectedNode.name}" rimosso dalla mappa.`, 'info');
   };
 
   const handleChangeSubUnitController = (subUnitId, newControllerId) => {
@@ -1687,7 +1862,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
     showToast('Controllo sub-unità aggiornato.');
   };
 
-  const baseSpan = data.mapTier === 1 ? 100 : data.mapTier === 2 ? 130 : 160;
+  const baseSpan=Math.max(100,...data.nodes.flatMap(n=>[Math.abs(n.x-50)*2+22,Math.abs(n.y-50)*2+22]));
   const vbW = baseSpan / zoom;
   const vbH = baseSpan / zoom;
   const vbX = 50 - vbW / 2 - pan.x;
@@ -1711,13 +1886,13 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
 
         <div className="sm:hidden p-2.5 bg-[#0F1218] border-b border-[#C5A059]/20 flex items-center gap-2">
           <span className="font-mono-imp text-[10px] text-[#C5A059] uppercase shrink-0">Nodo:</span>
-          <select value={selectedNode?.id || ''} onChange={(e) => setSelectedNodeId(e.target.value)} className="flex-1 bg-[#161920] border border-[#C5A059]/30 rounded px-2 py-1.5 text-xs text-[#E6E0D4]">
+          <select value={selectedNode?.id || ''} onChange={(e) => setSelectedNodeId(e.target.value)} className="min-w-0 flex-1 bg-[#161920] border border-[#C5A059]/30 rounded px-2 py-1.5 text-xs text-[#E6E0D4]">
             {data.nodes.map((n) => (<option key={n.id} value={n.id}>{n.name} ({n.type})</option>))}
           </select>
         </div>
 
         <div
-          className={`relative flex-1 min-h-[340px] sm:min-h-[540px] cogitator-grid select-none overflow-hidden ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          className={`relative flex-1 min-h-[340px] sm:min-h-[500px] cogitator-grid select-none overflow-hidden ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
           onPointerDown={(e) => { setIsDragging(true); dragStart.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y }; }}
           onPointerMove={(e) => { if (!isDragging) return; setPan({ x: dragStart.current.panX + (e.clientX - dragStart.current.x) / 4 / zoom, y: dragStart.current.panY + (e.clientY - dragStart.current.y) / 4 / zoom }); }}
           onPointerUp={() => setIsDragging(false)}
@@ -1729,7 +1904,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
             <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} className="p-1.5 text-[#9CA3AF] hover:text-[#E6C987] hover:bg-[#1C2028] rounded" title="Centra Mappa"><Maximize2 className="w-4 h-4" /></button>
           </div>
 
-          <svg viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`} preserveAspectRatio="xMidYMid meet" className="w-full h-[340px] sm:h-[540px] touch-none">
+          <svg viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`} preserveAspectRatio="xMidYMid meet" className="w-full h-[340px] sm:h-[500px] touch-none">
             <circle cx="50" cy="50" r="26" fill="none" stroke="#C5A059" strokeOpacity="0.16" strokeWidth="0.3" />
             <circle cx="50" cy="50" r="42" fill="none" stroke="#8A1C1C" strokeOpacity="0.45" strokeWidth="0.45" strokeDasharray="2 1.5" />
             {data.mapTier >= 2 && <circle cx="50" cy="50" r="58" fill="none" stroke="#C5A059" strokeOpacity="0.22" strokeWidth="0.35" strokeDasharray="1.5 2" />}
@@ -1745,11 +1920,35 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
                 <g key={node.id} transform={`translate(${node.x}, ${node.y})`} onClick={(e) => { e.stopPropagation(); setSelectedNodeId(node.id); }} className="cursor-pointer">
                   {isSelected && <circle cx="0" cy="0" r="5.6" fill="none" stroke="#E6C987" strokeWidth="0.5" strokeDasharray="1.5 1" />}
                   <MapNodeIconSVG category={node.nodeCategory} color={ctrl.color} />
-                  <text y="6.8" textAnchor="middle" fill={isSelected ? '#FFF3D1' : '#D1C9BA'} fontSize="2.7" fontWeight={isSelected ? '700' : '500'} style={{ fontFamily: 'Georgia, serif', pointerEvents: 'none' }}>{node.name}</text>
+                  <title>{node.name}</title>
+                  <text y="6.8" textAnchor="middle"  fill={isSelected ? '#FFF3D1' : '#D1C9BA'} fontSize="2.7" fontWeight={isSelected ? '700' : '500'} style={{ fontFamily: 'Georgia, serif', pointerEvents: 'none' }}>{mapLabel(node.name,zoom)}</text>
                 </g>
               );
             })}
           </svg>
+        </div>
+
+        <div className="px-4 py-3 bg-[#0F1218] border-t border-[#C5A059]/20 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-imp">
+            <span className="text-[#C5A059] uppercase tracking-wider">Legenda Simboli & Controllo:</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1 text-[#9CA3AF]"><span className="w-2.5 h-2.5 rounded-full bg-[#9CA3AF] inline-block" />Neutrale</span>
+              <span className="inline-flex items-center gap-1 text-red-300"><span className="w-2.5 h-2.5 rounded-full bg-[#DC2626] inline-block" />Conteso</span>
+              {data.dynasties.map((d) => (
+                <span key={d.id} className="inline-flex items-center gap-1 text-[#E6E0D4]"><span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: d.color || '#C5A059' }} />{d.name}</span>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 pt-1 border-t border-[#C5A059]/10">
+            {NODE_CATEGORIES.map((cat) => (
+              <div key={cat.id} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#161920] border border-[#C5A059]/15 text-[10px] text-[#D1C9BA]">
+                <svg viewBox="-12 -12 24 24" className="w-4 h-4 shrink-0">
+                  <MapNodeIconSVG category={cat.id} color="#C5A059" isPreview />
+                </svg>
+                <span>{cat.short}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -1765,8 +1964,15 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
                 <h3 className="font-imperial text-lg font-bold text-[#F3DFB1] mt-1">{selectedNode.name}</h3>
                 <p className="text-xs text-[#9CA3AF]">{selectedNode.type}</p>
               </div>
-              <div className="w-10 h-10 rounded bg-[#0F1115] border border-[#C5A059]/40 flex items-center justify-center shrink-0">
-                <svg viewBox="-12 -12 24 24" className="w-7 h-7"><MapNodeIconSVG category={selectedNode.nodeCategory} color={getNodeController(selectedNode).color} isPreview /></svg>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {role === 'admin' && data.nodes.length > 1 && (
+                  <button type="button" onClick={handleDeleteCurrentNode} className="p-2 rounded bg-[#101318] hover:bg-[#8A1C1C]/35 border border-[#C5A059]/25 text-[#9CA3AF] hover:text-red-200" title="Elimina nodo">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+                <div className="w-10 h-10 rounded bg-[#0F1115] border border-[#C5A059]/40 flex items-center justify-center">
+                  <svg viewBox="-12 -12 24 24" className="w-7 h-7"><MapNodeIconSVG category={selectedNode.nodeCategory} color={getNodeController(selectedNode).color} isPreview /></svg>
+                </div>
               </div>
             </div>
             <p className="text-xs text-[#D1C9BA] leading-relaxed">{selectedNode.description}</p>
@@ -1809,15 +2015,97 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
 }
 
 // ============================================================================
-// SEZIONE 2: WIKI DINASTIE (PUNTO B: UPLOAD SU SUPABASE STORAGE)
+// SEZIONE 2: WIKI DINASTIE (UPLOAD STORAGE + MODIFICA DIRETTA + ELIMINA ADMIN)
 // ============================================================================
-function WikiSection({ data, setData, role, session, isLoggedIn, selectedDynastyId, setSelectedDynastyId, allEntities, onNavigate, onOpenDynastyWizard, onOpenSubfactionModal, onOpenCharModal, showToast }) {
+function WikiSection({
+  data,
+  setData,
+  role,
+  session,
+  isLoggedIn,
+  selectedDynastyId,
+  setSelectedDynastyId,
+  allEntities,
+  onNavigate,
+  onOpenDynastyWizard,
+  onOpenSubfactionModal,
+  onOpenCharModal,
+  onDeleteDynasty,
+  showToast
+}) {
   const dynasty = data.dynasties.find((d) => d.id === selectedDynastyId) || data.dynasties[0];
   const canEditDynasty = role === 'admin' || (role === 'player' && session?.dynastyId === dynasty?.id);
   const dynastyEntries = dynasty ? data.characters.filter((c) => c.dynastyId === dynasty.id) : [];
   const dynastyCharacters = dynastyEntries.filter((c) => (c.kind || 'character') === 'character');
   const dynastyUnits = dynastyEntries.filter((c) => c.kind === 'unit');
   const detailRef = useRef(null);
+
+  const [isEditingWiki, setIsEditingWiki] = useState(false);
+  const [editForm, setEditForm] = useState(null);
+
+  useEffect(() => {
+    setIsEditingWiki(false);
+    setEditForm(null);
+  }, [dynasty?.id]);
+
+  const startEditingDynasty = () => {
+    if (!dynasty) return;
+    setEditForm({
+      name: dynasty.name || '',
+      primus: dynasty.primus || '',
+      affiliation: dynasty.affiliation || 'Lealista',
+      origin: dynasty.origin || '',
+      flagship: dynasty.flagship || '',
+      motto: dynasty.motto || '',
+      heraldry: dynasty.heraldry || '',
+      overview: dynasty.overview || '',
+      sections: JSON.parse(JSON.stringify(dynasty.sections || []))
+    });
+    setIsEditingWiki(true);
+  };
+
+  const saveDynastyEdits = (e) => {
+    e.preventDefault();
+    if (!dynasty || !editForm || !editForm.name.trim()) return;
+    setData((prev) => ({
+      ...prev,
+      dynasties: prev.dynasties.map((d) =>
+        d.id === dynasty.id
+          ? {
+              ...d,
+              name: editForm.name.trim(),
+              primus: editForm.primus.trim() || d.primus,
+              affiliation: editForm.affiliation,
+              origin: editForm.origin.trim(),
+              flagship: editForm.flagship.trim(),
+              motto: editForm.motto.trim(),
+              heraldry: editForm.heraldry.trim(),
+              overview: editForm.overview,
+              sections: editForm.sections.filter((s) => s.title.trim() || s.content.trim())
+            }
+          : d
+      )
+    }));
+    setIsEditingWiki(false);
+    setEditForm(null);
+    showToast(`Scheda Wiki di "${editForm.name.trim()}" aggiornata.`);
+  };
+
+  const handleDeleteCurrentDynasty = () => {
+    if (role !== 'admin' || !dynasty) return;
+    if(!window.confirm('Eliminare la dinastia, rimuovere i suoi effettivi e liberare i territori?'))return;
+    const targetId = dynasty.id;
+    setData((prev) => ({
+      ...prev,
+      dynasties: prev.dynasties.filter((d) => d.id !== targetId),
+      nodes:prev.nodes.map(n=>({...n,subUnits:n.subUnits.map(s=>s.controllerId===targetId?{...s,controllerId:'neutral',note:''}:s)})),
+      voxDispatches:prev.voxDispatches.map(v=>v.dynastyId===targetId?{...v,dynastyId:null}:v),
+      battles:prev.battles.map(b=>({...b,characterIds:b.characterIds.filter(id=>!prev.characters.some(c=>c.id===id&&c.dynastyId===targetId))})),
+      characters: prev.characters.filter((c) => c.dynastyId !== targetId)
+    }));
+    onDeleteDynasty?.(targetId);
+    showToast(`Dinastia "${dynasty.name}" rimossa dall'archivio.`, 'info');
+  };
 
   const handleSelectDynasty = (id) => {
     setSelectedDynastyId(id);
@@ -1827,7 +2115,7 @@ function WikiSection({ data, setData, role, session, isLoggedIn, selectedDynasty
   const handleUploadDynastyImage = async (field, e) => {
     const file = e.target.files?.[0];
     if (!file || !dynasty) return;
-    const { url, storedInCloud } = await uploadImageSmart(file, `dynasties/${dynasty.id}`);
+    let result; try{result=await uploadImageSmart(file, `dynasties/${dynasty.id}`);}catch(err){showToast(err.message,'error');return} const {url,storedInCloud}=result;
     setData((prev) => ({
       ...prev,
       dynasties: prev.dynasties.map((d) => (d.id === dynasty.id ? { ...d, [field]: url } : d))
@@ -1841,7 +2129,7 @@ function WikiSection({ data, setData, role, session, isLoggedIn, selectedDynasty
         <HeraldryEmblemSVG emblemId="rogue_trader" color="#C5A059" className="w-14 h-14 mx-auto" />
         <h2 className="font-imperial text-xl text-[#E6C987]">Archivio Dinastie Privo di Registrazioni</h2>
         <p className="text-xs sm:text-sm text-[#9CA3AF] max-w-lg mx-auto">La campagna è stata avviata con la sola mappa base della Coronid Prohibition Zone. Registra la prima Dinastia di Rogue Trader dal Wizard!</p>
-        {isLoggedIn && (
+        {isLoggedIn && (role==="admin"||!session?.dynastyId) && (
           <button type="button" onClick={onOpenDynastyWizard} className="px-4 py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] text-xs font-semibold inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />Registra Prima Dinastia</button>
         )}
       </div>
@@ -1853,7 +2141,7 @@ function WikiSection({ data, setData, role, session, isLoggedIn, selectedDynasty
       <div className="lg:col-span-3 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-imperial text-xs uppercase tracking-widest text-[#C5A059]">Dinastie ({data.dynasties.length})</h2>
-          {isLoggedIn && (<button type="button" onClick={onOpenDynastyWizard} className="px-2.5 py-1.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] text-xs font-semibold flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Nuova</button>)}
+          {isLoggedIn && (role==="admin"||!session?.dynastyId) && (<button type="button" onClick={onOpenDynastyWizard} className="px-2.5 py-1.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] text-xs font-semibold flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Nuova</button>)}
         </div>
         <div className="space-y-2 max-h-[220px] lg:max-h-none overflow-y-auto pr-1">
           {data.dynasties.map((d) => {
@@ -1876,20 +2164,71 @@ function WikiSection({ data, setData, role, session, isLoggedIn, selectedDynasty
         <div ref={detailRef} className="lg:col-span-9 bg-[#161920] border border-[#C5A059]/30 rounded-lg p-4 sm:p-7">
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             <div className="xl:col-span-8 space-y-6">
-              <div className="border-b border-[#C5A059]/30 pb-4">
-                <span className="font-mono-imp text-[10px] text-[#C5A059] uppercase tracking-widest">ARCHIVIO DINASTICO · {dynasty.affiliation}</span>
-                <h2 className="font-imperial text-2xl sm:text-3xl font-bold text-[#F3DFB1] mt-1">{dynasty.name}</h2>
-                {dynasty.motto && <p className="font-imperial italic text-sm text-[#C5A059] mt-1">«{dynasty.motto}»</p>}
+              <div className="border-b border-[#C5A059]/30 pb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <span className="font-mono-imp text-[10px] text-[#C5A059] uppercase tracking-widest">ARCHIVIO DINASTICO · {dynasty.affiliation}</span>
+                  <h2 className="font-imperial text-2xl sm:text-3xl font-bold text-[#F3DFB1] mt-1">{dynasty.name}</h2>
+                  {dynasty.motto && <p className="font-imperial italic text-sm text-[#C5A059] mt-1">«{dynasty.motto}»</p>}
+                </div>
+                <div className="flex items-center gap-2">
+                  {canEditDynasty && !isEditingWiki && (
+                    <button type="button" onClick={startEditingDynasty} className="px-2.5 py-1.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/40 text-xs text-[#E6C987] inline-flex items-center gap-1">
+                      <Edit3 className="w-3.5 h-3.5" />Modifica Wiki
+                    </button>
+                  )}
+                  {role === 'admin' && (
+                    <button type="button" onClick={handleDeleteCurrentDynasty} className="p-2 rounded bg-[#1C2028] hover:bg-[#8A1C1C]/35 border border-[#C5A059]/30 text-[#9CA3AF] hover:text-red-200" title="Elimina dinastia">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="text-sm text-[#D8D1C4] leading-relaxed"><WikiText text={dynasty.overview} entities={allEntities} onNavigate={onNavigate} /></div>
-
-              {(dynasty.sections || []).map((sec, idx) => (
-                <div key={idx} className="space-y-2">
-                  <h3 className="font-imperial text-lg text-[#E6C987] border-b border-[#C5A059]/20 pb-1">{sec.title}</h3>
-                  <WikiRichBlocks content={sec.content} entities={allEntities} onNavigate={onNavigate} />
-                </div>
-              ))}
+              {canEditDynasty && isEditingWiki && editForm ? (
+                <form onSubmit={saveDynastyEdits} className="p-4 rounded-lg bg-[#101318] border border-[#C5A059]/45 space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input required value={editForm.name} onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))} placeholder="Nome Dinastia" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                    <input value={editForm.primus} onChange={(e) => setEditForm((p) => ({ ...p, primus: e.target.value }))} placeholder="Primus" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                    <select value={editForm.affiliation} onChange={(e) => setEditForm((p) => ({ ...p, affiliation: e.target.value }))} className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"><option value="Lealista">Lealista</option><option value="Traditore">Traditore</option><option value="Neutrale">Neutrale</option></select>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input value={editForm.origin} onChange={(e) => setEditForm((p) => ({ ...p, origin: e.target.value }))} placeholder="Origine" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                    <input value={editForm.flagship} onChange={(e) => setEditForm((p) => ({ ...p, flagship: e.target.value }))} placeholder="Ammiraglia" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                    <input value={editForm.motto} onChange={(e) => setEditForm((p) => ({ ...p, motto: e.target.value }))} placeholder="Motto" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                  </div>
+                  <input value={editForm.heraldry} onChange={(e) => setEditForm((p) => ({ ...p, heraldry: e.target.value }))} placeholder="Descrizione araldica" className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                  <div>
+                    <label className="block text-[#C5A059] mb-1">Panoramica</label>
+                    <textarea rows={3} value={editForm.overview} onChange={(e) => setEditForm((p) => ({ ...p, overview: e.target.value }))} className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between"><span className="text-[#E6C987] font-semibold">Sezioni Wiki</span><button type="button" onClick={() => setEditForm((p) => ({ ...p, sections: [...p.sections, { title: 'Nuova Sezione', content: '' }] }))} className="text-[11px] text-[#C5A059] hover:underline">+ Aggiungi Sezione</button></div>
+                    {editForm.sections.map((sec, idx) => (
+                      <div key={idx} className="space-y-1 p-2 rounded bg-[#161920] border border-[#C5A059]/20">
+                        <div className="flex gap-1.5">
+                          <input value={sec.title} onChange={(e) => setEditForm((p) => ({ ...p, sections: p.sections.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)) }))} className="flex-1 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6C987]" />
+                          <button type="button" onClick={() => setEditForm((p) => ({ ...p, sections: p.sections.filter((_, i) => i !== idx) }))} className="px-2 text-red-300">×</button>
+                        </div>
+                        <textarea rows={3} value={sec.content} onChange={(e) => setEditForm((p) => ({ ...p, sections: p.sections.map((x, i) => (i === idx ? { ...x, content: e.target.value } : x)) }))} className="w-full bg-[#0F1115] border border-[#C5A059]/20 rounded px-2 py-1 text-[#D1C9BA]" />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="submit" className="px-4 py-2 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold">Salva Modifiche Wiki</button>
+                    <button type="button" onClick={() => { setIsEditingWiki(false); setEditForm(null); }} className="px-3 py-2 rounded bg-[#1C2028] border border-[#C5A059]/30 text-[#9CA3AF]">Annulla</button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="text-sm text-[#D8D1C4] leading-relaxed"><WikiText text={dynasty.overview} entities={allEntities} onNavigate={onNavigate} /></div>
+                  {(dynasty.sections || []).map((sec, idx) => (
+                    <div key={idx} className="space-y-2">
+                      <h3 className="font-imperial text-lg text-[#E6C987] border-b border-[#C5A059]/20 pb-1">{sec.title}</h3>
+                      <WikiRichBlocks content={sec.content} entities={allEntities} onNavigate={onNavigate} />
+                    </div>
+                  ))}
+                </>
+              )}
 
               <div className="space-y-2.5 pt-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1987,13 +2326,47 @@ function WikiSection({ data, setData, role, session, isLoggedIn, selectedDynasty
 }
 
 // ============================================================================
-// SEZIONE 3: ARCHIVIO BATTAGLIE (PUNTO B: UPLOAD SU SUPABASE STORAGE)
+// SEZIONE 3: ARCHIVIO BATTAGLIE (FILTRI + MODIFICA + ELIMINA ADMIN + STORAGE)
 // ============================================================================
-function BattlesSection({ data, setData, isLoggedIn, selectedBattleId, setSelectedBattleId, allEntities, onNavigate, onOpenBattleWizard, showToast }) {
-  const battle = data.battles.find((b) => b.id === selectedBattleId) || data.battles[0];
+function BattlesSection({ session,
+  data,
+  setData,
+  role,
+  isLoggedIn,
+  selectedBattleId,
+  setSelectedBattleId,
+  allEntities,
+  onNavigate,
+  onOpenBattleWizard,
+  onDeleteBattle,
+  showToast
+}) {
+  const [filterNodeId, setFilterNodeId] = useState('all');
+  const [filterFactionName, setFilterFactionName] = useState('all');
+  const [isEditingBattle, setIsEditingBattle] = useState(false);
+  const [editBattleForm, setEditBattleForm] = useState(null);
+
+  const filteredBattles = useMemo(() => {
+    return (data.battles || []).filter((b) => {
+      if (filterNodeId !== 'all' && b.nodeId !== filterNodeId) return false;
+      if (filterFactionName !== 'all') {
+        const hay = `${b.belligerentA || ''} ${b.belligerentB || ''} ${b.outcome || ''}`.toLowerCase();
+        if (!hay.includes(filterFactionName.toLowerCase())) return false;
+      }
+      return true;
+    });
+  }, [data.battles, filterNodeId, filterFactionName]);
+
+  const battle = filteredBattles.find((b) => b.id === selectedBattleId) || filteredBattles[0];
+  const canEditBattle=role==='admin'||(isLoggedIn && (battle?.mine||!isSupabaseConfigured));
   const node = data.nodes.find((n) => n.id === battle?.nodeId);
   const taggedChars = data.characters.filter((c) => battle?.characterIds?.includes(c.id));
   const detailRef = useRef(null);
+
+  useEffect(() => {
+    setIsEditingBattle(false);
+    setEditBattleForm(null);
+  }, [battle?.id]);
 
   const handleSelectBattle = (id) => {
     setSelectedBattleId(id);
@@ -2003,23 +2376,68 @@ function BattlesSection({ data, setData, isLoggedIn, selectedBattleId, setSelect
   const handleUploadBattlePhoto = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !battle) return;
-    const { url, storedInCloud } = await uploadImageSmart(file, `battles/${battle.id}`, 1200, 0.82);
+    let result; try{result=await uploadImageSmart(file, `battles/${battle.id}`, 1200, 0.82);}catch(err){showToast(err.message,'error');return} const {url,storedInCloud}=result;
     setData((prev) => ({ ...prev, battles: prev.battles.map((b) => (b.id === battle.id ? { ...b, imageUrl: url } : b)) }));
     showToast(`Pict-Capture della battaglia caricato${storedInCloud ? ' su Supabase Storage' : ' (locale)'}.`);
+  };
+
+  const handleSaveBattleEdit = (e) => {
+    e.preventDefault();
+    if (!battle || !editBattleForm || !editBattleForm.title.trim()) return;
+    if(editBattleForm.outcome!==battle.outcome&&!window.confirm('Modifica solo il testo storico. Il GM dovrà riconciliare il controllo territoriale e gli stati. Continuare?'))return;
+    setData((prev) => ({
+      ...prev,
+      battles: prev.battles.map((b) =>
+        b.id === battle.id
+          ? {
+              ...b,
+              title: editBattleForm.title.trim(),
+              date: editBattleForm.date.trim() || b.date,
+              outcome: editBattleForm.outcome.trim() || b.outcome,
+              quote: editBattleForm.quote.trim(),
+              summary: editBattleForm.summary
+            }
+          : b
+      )
+    }));
+    setIsEditingBattle(false);
+    setEditBattleForm(null);
+    showToast('Cronaca di battaglia aggiornata.');
+  };
+
+  const handleDeleteCurrentBattle = () => {
+    if (role !== 'admin' || !battle) return;
+    if(!window.confirm('Eliminare la cronaca? Territorio e stati restano invariati. Correggili manualmente se necessario.'))return;
+    const targetId = battle.id;
+    setData((prev) => ({ ...prev, battles: prev.battles.filter((b) => b.id !== targetId) }));
+    onDeleteBattle?.(targetId);
+    showToast(`Battaglia "${battle.title}" eliminata.`, 'info');
   };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div className="lg:col-span-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-imperial text-xs uppercase tracking-widest text-[#C5A059]">Archivio Battaglie ({data.battles.length})</h2>
-          {isLoggedIn && (<button type="button" onClick={onOpenBattleWizard} className="px-3 py-1.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] text-xs font-semibold flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5" />Nuova Battaglia</button>)}
+          <h2 className="font-imperial text-xs uppercase tracking-widest text-[#C5A059]">Archivio Battaglie ({filteredBattles.length}/{data.battles.length})</h2>
+          {isLoggedIn && (role==="admin"||session?.dynastyId) && (<button type="button" onClick={onOpenBattleWizard} className="px-3 py-1.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] text-xs font-semibold flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5" />Nuova Battaglia</button>)}
         </div>
-        {!data.battles.length ? (
-          <div className="p-5 rounded-lg bg-[#161920] border border-[#C5A059]/20 text-xs text-[#9CA3AF] italic">Nessuna battaglia ancora registrata nella campagna.</div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <select value={filterNodeId} onChange={(e) => setFilterNodeId(e.target.value)} className="bg-[#14171E] border border-[#C5A059]/25 rounded px-2 py-1.5 text-xs text-[#E6E0D4]">
+            <option value="all">Tutti i Nodi</option>
+            {data.nodes.map((n) => (<option key={n.id} value={n.id}>{n.name}</option>))}
+          </select>
+          <select value={filterFactionName} onChange={(e) => setFilterFactionName(e.target.value)} className="bg-[#14171E] border border-[#C5A059]/25 rounded px-2 py-1.5 text-xs text-[#E6E0D4]">
+            <option value="all">Tutte le Fazioni</option>
+            {data.dynasties.map((d) => (<option key={d.id} value={d.name}>{d.name}</option>))}
+          </select>
+        </div>
+
+        {!filteredBattles.length ? (
+          <div className="p-5 rounded-lg bg-[#161920] border border-[#C5A059]/20 text-xs text-[#9CA3AF] italic">Nessuna battaglia corrisponde ai filtri selezionati.</div>
         ) : (
-          <div className="space-y-2 max-h-[240px] lg:max-h-[600px] overflow-y-auto pr-1">
-            {data.battles.map((b) => {
+          <div className="space-y-2 max-h-[240px] lg:max-h-[560px] overflow-y-auto pr-1">
+            {filteredBattles.map((b) => {
               const active = b.id === battle?.id;
               return (
                 <button key={b.id} type="button" onClick={() => handleSelectBattle(b.id)} className={`w-full text-left p-3.5 rounded-lg border transition-all ${active ? 'bg-[#1D212B] border-[#C5A059]' : 'bg-[#14171E] border-[#C5A059]/20 hover:border-[#C5A059]/50'}`}>
@@ -2042,17 +2460,57 @@ function BattlesSection({ data, setData, isLoggedIn, selectedBattleId, setSelect
                 <h2 className="font-imperial text-2xl font-bold text-[#F3DFB1] mt-1">{battle.title}</h2>
                 <p className="text-xs text-[#9CA3AF] mt-1">{battle.belligerentA} <span className="text-[#C5A059]">vs</span> {battle.belligerentB}</p>
               </div>
-              <span className="px-3 py-1 rounded bg-[#8A1C1C]/30 border border-[#8A1C1C]/60 text-xs font-mono-imp text-red-200">{battle.outcome}</span>
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded bg-[#8A1C1C]/30 border border-[#8A1C1C]/60 text-xs font-mono-imp text-red-200">{battle.outcome}</span>
+                {canEditBattle && !isEditingBattle && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditBattleForm({ title: battle.title, date: battle.date, outcome: battle.outcome, quote: battle.quote || '', summary: battle.summary || '' });
+                      setIsEditingBattle(true);
+                    }}
+                    className="p-2 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/30 text-[#E6C987]"
+                    title="Modifica cronaca"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {role === 'admin' && (
+                  <button type="button" onClick={handleDeleteCurrentBattle} className="p-2 rounded bg-[#1C2028] hover:bg-[#8A1C1C]/35 border border-[#C5A059]/30 text-[#9CA3AF] hover:text-red-200" title="Elimina battaglia">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
-            {battle.quote && <blockquote className="p-4 rounded bg-[#101318] border-l-4 border-[#C5A059] font-imperial italic text-sm text-[#E6C987]">{battle.quote}</blockquote>}
-            {battle.imageUrl ? <img src={battle.imageUrl} alt={battle.title} className="w-full max-h-80 object-cover rounded-lg border border-[#C5A059]/30" /> : isLoggedIn && (
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#1C2028] border border-[#C5A059]/30 text-xs text-[#E6C987] cursor-pointer"><Camera className="w-3.5 h-3.5" />Carica Pict-Capture della Battaglia<input type="file" accept="image/*" onChange={handleUploadBattlePhoto} className="hidden" /></label>
+
+            {canEditBattle && isEditingBattle && editBattleForm ? (
+              <form onSubmit={handleSaveBattleEdit} className="p-4 rounded-lg bg-[#101318] border border-[#C5A059]/40 space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input required value={editBattleForm.title} onChange={(e) => setEditBattleForm((p) => ({ ...p, title: e.target.value }))} className="sm:col-span-2 bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                  <input value={editBattleForm.date} onChange={(e) => setEditBattleForm((p) => ({ ...p, date: e.target.value }))} className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 font-mono-imp text-[#E6E0D4]" />
+                </div>
+                <input readOnly={role!=="admin"} value={editBattleForm.outcome} onChange={(e) => setEditBattleForm((p) => ({ ...p, outcome: e.target.value }))} placeholder="Esito" className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <input value={editBattleForm.quote} onChange={(e) => setEditBattleForm((p) => ({ ...p, quote: e.target.value }))} placeholder="Citazione" className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <textarea rows={4} value={editBattleForm.summary} onChange={(e) => setEditBattleForm((p) => ({ ...p, summary: e.target.value }))} className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <div className="flex gap-2">
+                  <button type="submit" className="px-4 py-2 rounded bg-[#C5A059] text-[#0F1115] font-semibold">Salva</button>
+                  <button type="button" onClick={() => { setIsEditingBattle(false); setEditBattleForm(null); }} className="px-3 py-2 rounded bg-[#1C2028] border border-[#C5A059]/30 text-[#9CA3AF]">Annulla</button>
+                </div>
+              </form>
+            ) : (
+              <>
+                {battle.quote && <blockquote className="p-4 rounded bg-[#101318] border-l-4 border-[#C5A059] font-imperial italic text-sm text-[#E6C987]">{battle.quote}</blockquote>}
+                {battle.imageUrl ? <img src={battle.imageUrl} alt={battle.title} className="w-full max-h-80 object-cover rounded-lg border border-[#C5A059]/30" /> : canEditBattle && (
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#1C2028] border border-[#C5A059]/30 text-xs text-[#E6C987] cursor-pointer"><Camera className="w-3.5 h-3.5" />Carica Pict-Capture della Battaglia<input type="file" accept="image/*" onChange={handleUploadBattlePhoto} className="hidden" /></label>
+                )}
+                <div className="text-sm text-[#D8D1C4] leading-relaxed"><WikiText text={battle.summary} entities={allEntities} onNavigate={onNavigate} /></div>
+              </>
             )}
-            <div className="text-sm text-[#D8D1C4] leading-relaxed"><WikiText text={battle.summary} entities={allEntities} onNavigate={onNavigate} /></div>
+
             {(battle.sections || []).map((s, idx) => (
               <div key={idx} className="space-y-1.5">
                 <h3 className="font-imperial text-base text-[#E6C987] border-b border-[#C5A059]/20 pb-1">{s.title}</h3>
-                <p className="text-sm text-[#D1C9BA] leading-relaxed"><WikiText text={s.content} entities={allEntities} onNavigate={onNavigate} /></p>
+                <WikiRichBlocks content={s.content} entities={allEntities} onNavigate={onNavigate} />
               </div>
             ))}
             {taggedChars.length > 0 && (
@@ -2071,9 +2529,21 @@ function BattlesSection({ data, setData, isLoggedIn, selectedBattleId, setSelect
 }
 
 // ============================================================================
-// SEZIONE 4: PERSONAGGI & UNITÀ (PUNTI A & B)
+// SEZIONE 4: PERSONAGGI & UNITÀ (IA + STORAGE + MODIFICA + ELIMINA ADMIN)
 // ============================================================================
-function CharactersSection({ data, setData, role, session, selectedCharId, setSelectedCharId, allEntities, onNavigate, onSelectBattle, showToast }) {
+function CharactersSection({
+  data,
+  setData,
+  role,
+  session,
+  selectedCharId,
+  setSelectedCharId,
+  allEntities,
+  onNavigate,
+  onSelectBattle,
+  onDeleteCharacter,
+  showToast
+}) {
   const [filterKind, setFilterKind] = useState('all');
   const [filterDynasty, setFilterDynasty] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
@@ -2082,6 +2552,8 @@ function CharactersSection({ data, setData, role, session, selectedCharId, setSe
   const [honorType, setHonorType] = useState('Onorificenza');
   const [honorTitle, setHonorTitle] = useState('');
   const [honorDate, setHonorDate] = useState('014.M31');
+  const [isEditingChar, setIsEditingChar] = useState(false);
+  const [editCharForm, setEditCharForm] = useState(null);
   const detailRef = useRef(null);
 
   const filteredChars = data.characters.filter((c) => {
@@ -2092,10 +2564,15 @@ function CharactersSection({ data, setData, role, session, selectedCharId, setSe
     return true;
   });
 
-  const char = data.characters.find((c) => c.id === selectedCharId) || filteredChars[0] || data.characters[0];
+  const char = filteredChars.find((c) => c.id === selectedCharId) || filteredChars[0];
   const canEditChar = role === 'admin' || (role === 'player' && session?.dynastyId === char?.dynastyId);
   const charDynasty = data.dynasties.find((d) => d.id === char?.dynastyId);
   const charBattles = data.battles.filter((b) => b.characterIds?.includes(char?.id));
+
+  useEffect(() => {
+    setIsEditingChar(false);
+    setEditCharForm(null);
+  }, [char?.id]);
 
   const handleSelectChar = (id) => {
     setSelectedCharId(id);
@@ -2108,10 +2585,34 @@ function CharactersSection({ data, setData, role, session, selectedCharId, setSe
     showToast(`Stato di "${char.name}" aggiornato: ${newStatus}.`);
   };
 
+  const handleSaveCharEdit = (e) => {
+    e.preventDefault();
+    if (!char || !editCharForm || !editCharForm.name.trim()) return;
+    setData((prev) => ({
+      ...prev,
+      characters: prev.characters.map((c) =>
+        c.id === char.id
+          ? { ...c, name: editCharForm.name.trim(), role: editCharForm.role.trim() || c.role, bio: editCharForm.bio }
+          : c
+      )
+    }));
+    setIsEditingChar(false);
+    setEditCharForm(null);
+    showToast(`Scheda di "${editCharForm.name.trim()}" aggiornata.`);
+  };
+
+  const handleDeleteCurrentChar = () => {
+    if (role !== 'admin' || !char) return;
+    const targetId = char.id;
+    setData((prev) => ({ ...prev, battles:prev.battles.map(b=>({...b,characterIds:b.characterIds.filter(id=>id!==targetId)})),characters: prev.characters.filter((c) => c.id !== targetId) }));
+    onDeleteCharacter?.(targetId);
+    showToast(`"${char.name}" rimosso dall'Ordine di Battaglia.`, 'info');
+  };
+
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !char || !canEditChar) return;
-    const { url, storedInCloud } = await uploadImageSmart(file, `characters/${char.id}`, 900, 0.82);
+    let result; try{result=await uploadImageSmart(file, `characters/${char.id}`, 900, 0.82);}catch(err){showToast(err.message,'error');return} const {url,storedInCloud}=result;
     setData((prev) => ({ ...prev, characters: prev.characters.map((c) => (c.id === char.id ? { ...c, imageUrl: url } : c)) }));
     showToast(`Foto di "${char.name}" aggiornata${storedInCloud ? ' su Supabase Storage' : ' (locale)'}.`);
   };
@@ -2119,7 +2620,7 @@ function CharactersSection({ data, setData, role, session, selectedCharId, setSe
   const handleAddHonorManual = (e) => {
     e.preventDefault();
     if (!honorTitle.trim() || !char || !canEditChar) return;
-    const newHonor = { id: `hon-${Date.now()}`, type: honorType, title: honorTitle.trim(), date: honorDate.trim() || '014.M31' };
+    const newHonor = { id: `hon-${crypto.randomUUID()}`, type: honorType, title: honorTitle.trim(), date: honorDate.trim() || '014.M31' };
     setData((prev) => ({ ...prev, characters: prev.characters.map((c) => (c.id === char.id ? { ...c, honors: [...(c.honors || []), newHonor] } : c)) }));
     setHonorTitle('');
     showToast(`${honorType} aggiunta alla scheda di ${char.name}.`);
@@ -2129,7 +2630,7 @@ function CharactersSection({ data, setData, role, session, selectedCharId, setSe
     if (!char || !canEditChar) return;
     setLoadingHonor(true);
     const lastBattle = charBattles[0];
-    const hType = char.status === 'In sospensione' ? 'Cicatrice' : 'Onorificenza';
+    const hType = honorType;
     const fallbackTitle = lastBattle
       ? (char.status === 'In sospensione' ? `Ferite di Guerra riportate presso ${lastBattle.title}` : `Veterano della ${lastBattle.title}`)
       : `Traversata del Cordone Proibito (${charDynasty?.name || 'Coronid Reach'})`;
@@ -2141,7 +2642,7 @@ function CharactersSection({ data, setData, role, session, selectedCharId, setSe
       fallbackTitle
     );
 
-    const generated = { id: `hon-ai-${Date.now()}`, type: hType, title: text.replace(/^["«]|["»]$/g, '').trim(), date: lastBattle?.date || '014.M31' };
+    const generated = { id: `hon-ai-${crypto.randomUUID()}`, type: hType, title: text.replace(/^["«]|["»]$/g, '').trim(), date: lastBattle?.date || '014.M31' };
     setData((prev) => ({ ...prev, characters: prev.characters.map((c) => (c.id === char.id ? { ...c, honors: [...(c.honors || []), generated] } : c)) }));
     setLoadingHonor(false);
     showToast(isLiveAI ? 'Onorificenza generata da Gemini (/api/archivist).' : 'Onorificenza generata (fallback locale).');
@@ -2223,19 +2724,53 @@ function CharactersSection({ data, setData, role, session, selectedCharId, setSe
                 <p className="text-xs text-[#9CA3AF]">{char.role}</p>
               </div>
             </div>
-            <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
-              <span className="font-mono-imp text-[10px] uppercase text-[#9CA3AF]">Stato Operativo</span>
-              {canEditChar ? (
-                <select value={CHARACTER_STATUSES.includes(char.status) ? char.status : 'In sospensione'} onChange={(e) => handleStatusChange(e.target.value)} className="bg-[#0F1115] border border-[#C5A059]/50 rounded px-3 py-1.5 text-xs font-mono-imp text-[#E6C987]">
-                  <option value="Attivo">Attivo</option>
-                  <option value="In sospensione">In sospensione</option>
-                  <option value="Deceduto">Deceduto</option>
-                </select>
-              ) : <StatusBadge status={char.status} large />}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {canEditChar && !isEditingChar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditCharForm({ name: char.name, role: char.role || '', bio: char.bio || '' });
+                    setIsEditingChar(true);
+                  }}
+                  className="p-2 rounded bg-[#101318] hover:bg-[#1C2028] border border-[#C5A059]/30 text-[#E6C987]"
+                  title="Modifica scheda"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {role === 'admin' && (
+                <button type="button" onClick={handleDeleteCurrentChar} className="p-2 rounded bg-[#101318] hover:bg-[#8A1C1C]/35 border border-[#C5A059]/30 text-[#9CA3AF] hover:text-red-200" title="Elimina voce">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <div className="flex flex-col items-start sm:items-end gap-1">
+                <span className="font-mono-imp text-[10px] uppercase text-[#9CA3AF]">Stato Operativo</span>
+                {canEditChar ? (
+                  <select value={CHARACTER_STATUSES.includes(char.status) ? char.status : 'In sospensione'} onChange={(e) => handleStatusChange(e.target.value)} className="bg-[#0F1115] border border-[#C5A059]/50 rounded px-3 py-1.5 text-xs font-mono-imp text-[#E6C987]">
+                    <option value="Attivo">Attivo</option>
+                    <option value="In sospensione">In sospensione</option>
+                    <option value="Deceduto">Deceduto</option>
+                  </select>
+                ) : <StatusBadge status={char.status} large />}
+              </div>
             </div>
           </div>
 
-          <div className="text-sm text-[#D8D1C4] leading-relaxed"><WikiText text={char.bio} entities={allEntities} onNavigate={onNavigate} /></div>
+          {canEditChar && isEditingChar && editCharForm ? (
+            <form onSubmit={handleSaveCharEdit} className="p-4 rounded-lg bg-[#101318] border border-[#C5A059]/40 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input required value={editCharForm.name} onChange={(e) => setEditCharForm((p) => ({ ...p, name: e.target.value }))} placeholder="Nome" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <input value={editCharForm.role} onChange={(e) => setEditCharForm((p) => ({ ...p, role: e.target.value }))} placeholder="Ruolo / Titolo" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+              </div>
+              <textarea rows={3} value={editCharForm.bio} onChange={(e) => setEditCharForm((p) => ({ ...p, bio: e.target.value }))} className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+              <div className="flex gap-2">
+                <button type="submit" className="px-4 py-2 rounded bg-[#C5A059] text-[#0F1115] font-semibold">Salva</button>
+                <button type="button" onClick={() => { setIsEditingChar(false); setEditCharForm(null); }} className="px-3 py-2 rounded bg-[#1C2028] border border-[#C5A059]/30 text-[#9CA3AF]">Annulla</button>
+              </div>
+            </form>
+          ) : (
+            <div className="text-sm text-[#D8D1C4] leading-relaxed"><WikiText text={char.bio} entities={allEntities} onNavigate={onNavigate} /></div>
+          )}
 
           <div className="p-4 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2295,7 +2830,7 @@ function CharactersSection({ data, setData, role, session, selectedCharId, setSe
 }
 
 // ============================================================================
-// SEZIONE 5: CRONOLOGIA GLOBALE (PUNTI A & E)
+// SEZIONE 5: CRONOLOGIA GLOBALE (IA + ELIMINA EVENTO)
 // ============================================================================
 function TimelineSection({ data, setData, role, isLoggedIn, allEntities, onNavigate, onSelectBattle, onDeleteEvent, showToast }) {
   const [date, setDate] = useState('014.M31');
@@ -2308,16 +2843,16 @@ function TimelineSection({ data, setData, role, isLoggedIn, allEntities, onNavig
   const combinedTimeline = useMemo(() => {
     const battleEntries = data.battles.map((b) => ({
       id: `tl-battle-${b.id}`, battleId: b.id, date: b.date, category: 'Battaglia', title: b.title,
-      summary: `${b.belligerentA} vs ${b.belligerentB} — ${b.outcome}. ${b.summary.slice(0, 170)}...`,
+      summary: `${b.belligerentA} vs ${b.belligerentB} — ${b.outcome}. ${(b.summary||'').slice(0, 170)}...`,
       relatedNodeId: b.nodeId, author: 'Archivio Bellico'
     }));
-    return [...(data.timelineEvents || []), ...battleEntries].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    return [...(data.timelineEvents || []), ...battleEntries].sort((a, b) => String(b.date).localeCompare(String(a.date),'it',{numeric:true}));
   }, [data.timelineEvents, data.battles]);
 
   const handleAddEvent = (e) => {
     e.preventDefault();
     if (!title.trim() || !summary.trim()) return;
-    const newEv = { id: `tl-${Date.now()}`, date: date.trim() || '014.M31', category, title: title.trim(), summary: summary.trim(), relatedNodeId: relatedNodeId || null, author: role === 'admin' ? 'Archivista GM' : 'Cronista Giocatore' };
+    const newEv = { id: `tl-${crypto.randomUUID()}`, date: date.trim() || '014.M31', category, title: title.trim(), summary: summary.trim(), relatedNodeId: relatedNodeId || null, author: role === 'admin' ? 'Archivista GM' : 'Cronista Giocatore' };
     setData((prev) => ({ ...prev, timelineEvents: [newEv, ...(prev.timelineEvents || [])] }));
     setTitle(''); setSummary('');
     showToast('Voce aggiunta alla Cronologia Globale.');
@@ -2393,7 +2928,7 @@ function TimelineSection({ data, setData, role, isLoggedIn, allEntities, onNavig
 }
 
 // ============================================================================
-// SEZIONE 6: DISPACCI VOX & DIPLOMAZIA (PUNTI A & E)
+// SEZIONE 6: DISPACCI VOX & DIPLOMAZIA (IA + ELIMINA VOX)
 // ============================================================================
 function VoxSection({ data, setData, role, session, isLoggedIn, allEntities, onNavigate, onDeleteVox, showToast }) {
   const defaultDynasty = data.dynasties.find((d) => d.id === session?.dynastyId) || data.dynasties[0];
@@ -2411,8 +2946,9 @@ function VoxSection({ data, setData, role, session, isLoggedIn, allEntities, onN
   const handlePublishVox = (e) => {
     e.preventDefault();
     if (!title.trim() || !body.trim()) return;
+    if(role!=='admin'&&(!session?.dynastyId || dynastyId!==session.dynastyId))return showToast('Associa prima una dinastia.','error');
     const senderDyn = data.dynasties.find((d) => d.id === dynastyId);
-    const newVox = { id: `vox-${Date.now()}`, date: '014.M31', senderName: senderDyn ? senderDyn.primus : 'Trasmissione Non Identificata', dynastyId: senderDyn?.id || null, channel, title: title.trim(), body: body.trim() };
+    const newVox = { id: `vox-${crypto.randomUUID()}`, date: '014.M31', senderName: senderDyn ? senderDyn.primus : 'Trasmissione Non Identificata', dynastyId: senderDyn?.id || null, channel, title: title.trim(), body: body.trim() };
     setData((prev) => ({ ...prev, voxDispatches: [newVox, ...(prev.voxDispatches || [])] }));
     setTitle(''); setBody('');
     showToast('Dispaccio Vox trasmesso sulla rete del settore.');
@@ -2448,7 +2984,7 @@ function VoxSection({ data, setData, role, session, isLoggedIn, allEntities, onN
             </button>
           </div>
           <form onSubmit={handlePublishVox} className="space-y-3 text-xs">
-            <div><label className="block text-[#C5A059] mb-1">Mittente (Dinastia)</label><select value={dynastyId} onChange={(e) => setDynastyId(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]"><option value="">Segnale Anonimo / Cordone</option>{data.dynasties.map((d) => (<option key={d.id} value={d.id}>{d.name} ({d.primus})</option>))}</select></div>
+            <div><label className="block text-[#C5A059] mb-1">Mittente (Dinastia)</label><select disabled={role!=="admin"} value={dynastyId} onChange={(e) => setDynastyId(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]"><option value="">Segnale Anonimo / Cordone</option>{data.dynasties.map((d) => (<option key={d.id} value={d.id}>{d.name} ({d.primus})</option>))}</select></div>
             <div><label className="block text-[#C5A059] mb-1">Tipo di Trasmissione</label><select value={channel} onChange={(e) => setChannel(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]"><option value="Proclama Dinastico">Proclama Dinastico</option><option value="Ultimatum">Ultimatum</option><option value="Patto Commerciale">Patto Commerciale / Alleanza</option><option value="Intercettazione Vox">Intercettazione Vox</option></select></div>
             <div><label className="block text-[#C5A059] mb-1">Oggetto *</label><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="es. Ultimatum per lo Space Hulk Ferrum Maledictum" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" /></div>
             <div><label className="block text-[#C5A059] mb-1">Testo del Messaggio *</label><textarea rows={5} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Scrivi il dispaccio o clicca 'Redigi con IA'..." className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 font-mono-imp text-[11px] text-[#E6E0D4]" /></div>
@@ -2483,7 +3019,7 @@ function VoxSection({ data, setData, role, session, isLoggedIn, allEntities, onN
 }
 
 // ============================================================================
-// MODALI: WRAPPER, LOGIN, WIZARD DINASTIA (PUNTO C), BATTAGLIE (PUNTI A, B, D)
+// MODALI: WRAPPER, LOGIN (CON RESET PASSWORD), WIZARD DINASTIA (CON ANTEPRIMA WIKI), BATTAGLIE (CONQUISTA MEGABATTLE)
 // ============================================================================
 function ModalWrapper({ title, onClose, children, wide = false }) {
   return (
@@ -2506,26 +3042,36 @@ function LoginModal({ data, onClose, onLogin }) {
   const [displayName, setDisplayName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authInfo, setAuthInfo] = useState('');
   const [selectedRole, setSelectedRole] = useState('player');
   const [dynastyId, setDynastyId] = useState(data.dynasties[0]?.id || '');
 
   const handleSupabaseSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
+    setAuthInfo('');
     setAuthLoading(true);
     try {
-      if (authMode === 'login') {
+      if (authMode === 'reset') {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: window.location.origin
+        });
+        if (error) throw error;
+        setAuthInfo('Email di recupero inviata! Controlla la tua casella di posta.');
+      } else if (authMode === 'login') {
         const profile = await signInWithEmail(email.trim(), password);
-        onLogin(profile || { role: 'player', email: email.trim(), dynastyId: null, label: email.trim() });
+        if(!profile)throw new Error('Profilo assente'); onLogin(profile);
       } else {
-        const { data: signUpData, error } = await supabase.auth.signUp({ email: email.trim(), password });
+        const { data: signUpData, error } = await supabase.auth.signUp({ email: email.trim(), password, options:{data:{display_name:displayName.trim()}} });
         if (error) throw error;
         const user = signUpData?.user;
-        if (user) {
-          await supabase.from('profiles').upsert({ id: user.id, email: email.trim(), display_name: displayName.trim() || email.trim().split('@')[0], role: 'player', dynasty_id: null });
-          onLogin({ userId: user.id, email: email.trim(), role: 'player', dynastyId: null, label: displayName.trim() || email.trim().split('@')[0] });
+        const activeSession = signUpData?.session;
+        if (user && activeSession) {
+          const profile=await getCurrentUserProfile();
+          if(!profile)throw new Error('Profilo assente');
+          onLogin(profile);
         } else {
-          setAuthError('Controlla la tua email per confermare la registrazione.');
+          setAuthInfo('Registrazione inviata: conferma la tua email tramite il link ricevuto prima di accedere.');
         }
       }
     } catch (err) {
@@ -2537,17 +3083,31 @@ function LoginModal({ data, onClose, onLogin }) {
 
   if (isSupabaseConfigured) {
     return (
-      <ModalWrapper title={authMode === 'login' ? 'Accesso Archivio Tattico' : 'Registrazione Nuovo Giocatore'} onClose={onClose}>
+      <ModalWrapper
+        title={
+          authMode === 'login'
+            ? 'Accesso Archivio Tattico'
+            : authMode === 'signup'
+            ? 'Registrazione Nuovo Giocatore'
+            : 'Recupero Password'
+        }
+        onClose={onClose}
+      >
         <form onSubmit={handleSupabaseSubmit} className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); }} className={`py-2 rounded border font-semibold ${authMode === 'login' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}>Accedi</button>
-            <button type="button" onClick={() => { setAuthMode('signup'); setAuthError(''); }} className={`py-2 rounded border font-semibold ${authMode === 'signup' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}>Registrati</button>
+          <div className="grid grid-cols-3 gap-1.5">
+            <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); setAuthInfo(''); }} className={`py-2 rounded border font-semibold ${authMode === 'login' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}>Accedi</button>
+            <button type="button" onClick={() => { setAuthMode('signup'); setAuthError(''); setAuthInfo(''); }} className={`py-2 rounded border font-semibold ${authMode === 'signup' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}>Registrati</button>
+            <button type="button" onClick={() => { setAuthMode('reset'); setAuthError(''); setAuthInfo(''); }} className={`py-2 rounded border font-semibold ${authMode === 'reset' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}>Reset Psw</button>
           </div>
           {authMode === 'signup' && <div><label className="block text-[#C5A059] mb-1">Nome Comandante / Giocatore</label><input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="es. Marco (Casa Voss)" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>}
           <div><label className="block text-[#C5A059] mb-1">Email *</label><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@esempio.it" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
-          <div><label className="block text-[#C5A059] mb-1">Password *</label><input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimo 6 caratteri" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
+          {authMode !== 'reset' && <div><label className="block text-[#C5A059] mb-1">Password *</label><input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimo 6 caratteri" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>}
           {authError && <div className="p-2.5 rounded bg-red-950/60 border border-red-700/50 text-red-200 text-[11px]">{authError}</div>}
-          <button type="submit" disabled={authLoading} className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-50 text-[#0F1115] font-semibold flex items-center justify-center gap-2">{authLoading && <Loader2 className="w-4 h-4" />}<span>{authMode === 'login' ? 'Entra nel Portale' : 'Crea Account Giocatore'}</span></button>
+          {authInfo && <div className="p-2.5 rounded bg-emerald-950/60 border border-emerald-600/50 text-emerald-200 text-[11px]">{authInfo}</div>}
+          <button type="submit" disabled={authLoading} className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-50 text-[#0F1115] font-semibold flex items-center justify-center gap-2">
+            {authLoading && <Loader2 className="w-4 h-4" />}
+            <span>{authMode === 'login' ? 'Entra nel Portale' : authMode === 'signup' ? 'Crea Account Giocatore' : 'Invia Link Recupero'}</span>
+          </button>
         </form>
       </ModalWrapper>
     );
@@ -2570,8 +3130,11 @@ function LoginModal({ data, onClose, onLogin }) {
   );
 }
 
+// Bug 3 fix: handleFinalCreate usa direttamente gli stati già estratti/revisionati senza rieseguire il parser
 function DynastyWizardModal({ data, onClose, onCreate }) {
   const [step, setStep] = useState('edit');
+  const parsedText=useRef(null);
+  const [reviewMode, setReviewMode] = useState('form');
   const [showPromptBox, setShowPromptBox] = useState(false);
   const [promptCopied, setPromptCopied] = useState(false);
   const [name, setName] = useState('');
@@ -2583,11 +3146,12 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
   const [color, setColor] = useState('#C5A059');
   const [emblemId, setEmblemId] = useState('rogue_trader');
   const [wikiText, setWikiText] = useState('');
+  const [parsedOverview, setParsedOverview] = useState('');
   const [sfCategory, setSfCategory] = useState(SUBFACTION_CATEGORIES[0]);
   const [sfName, setSfName] = useState('');
   const [sfEmblemId, setSfEmblemId] = useState(suggestEmblemId(SUBFACTION_CATEGORIES[0]));
   const [startMode, setStartMode] = useState('from_wiki');
-  const [selectedMapNodeId, setSelectedMapNodeId] = useState(data.nodes[0]?.id || '');
+  const [selectedMapNodeId, setSelectedMapNodeId] = useState('');
   const [customStartNodeName, setCustomStartNodeName] = useState('');
   const [customStartNodeCategory, setCustomStartNodeCategory] = useState('fortress_asteroid');
   const [reviewSubfactions, setReviewSubfactions] = useState([]);
@@ -2595,15 +3159,14 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
   const [reviewSections, setReviewSections] = useState([]);
 
   const extractedWikiLocations = useMemo(() => extractLocationsFromWikiText(wikiText), [wikiText]);
-  const aiRecommendedNodes = useMemo(() => data.nodes.map((n) => ({ ...n, neutralCount: (n.subUnits || []).filter((su) => su.controllerId === 'neutral').length })).sort((a, b) => b.neutralCount - a.neutralCount).slice(0, 3), [data.nodes]);
+  const aiRecommendedNodes = useMemo(() => data.nodes.map((n) => ({ ...n, neutralCount: (n.subUnits || []).filter((su) => su.controllerId === 'neutral').length })).filter(n=>n.neutralCount>0).sort((a, b) => b.neutralCount - a.neutralCount).slice(0, 3), [data.nodes]);
 
-  const handleCopyPrompt = () => {
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(FACTION_IMPORT_PROMPT).catch(() => {});
-    setPromptCopied(true);
-    setTimeout(() => setPromptCopied(false), 2500);
+  const handleCopyPrompt=async()=>{
+    try{await navigator.clipboard.writeText(FACTION_IMPORT_PROMPT);setPromptCopied(true);setTimeout(()=>setPromptCopied(false),2500)}
+    catch{window.alert('Copia manualmente il testo del prompt.')}
   };
 
-  const handleWikipeizzaAndReview = () => {
+  const applyParsedToReviewState = () => {
     const parsed = parseStructuredPromptOutput(wikiText);
     if (parsed.fields?.origine && !origin) setOrigin(parsed.fields.origine);
     if (parsed.fields?.ammiraglia && !flagship) setFlagship(parsed.fields.ammiraglia);
@@ -2613,117 +3176,220 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
       if (parsed.fields.primus) setPrimus(parsed.fields.primus);
       if (parsed.fields.affiliazione && ['Lealista', 'Traditore', 'Neutrale'].includes(parsed.fields.affiliazione)) setAffiliation(parsed.fields.affiliazione);
       if (parsed.fields.luogopartenza) setCustomStartNodeName(parsed.fields.luogopartenza);
+      setParsedOverview(parsed.fields.panoramica || '');
       setReviewSubfactions(parsed.subfactions.map((sf) => ({ ...sf, color })));
       setReviewEntities(parsed.entities);
       setReviewSections(parsed.sections);
-    } else {
-      setReviewSubfactions(sfName.trim() ? [{ id: `sf-${Date.now()}`, name: sfName.trim(), category: sfCategory, emblemId: sfEmblemId, color, notes: 'Contingente iniziale.' }] : []);
-      setReviewEntities([]);
-      setReviewSections(parsed.sections || []);
+      return {
+        overview: parsed.fields.panoramica || '',
+        subfactions: parsed.subfactions.map((sf) => ({ ...sf, color })),
+        entities: parsed.entities,
+        sections: parsed.sections
+      };
     }
+
+    const baseSf = sfName.trim()
+      ? [{ id: `sf-${crypto.randomUUID()}`, name: sfName.trim(), category: sfCategory, emblemId: sfEmblemId, color, notes: 'Contingente iniziale.' }]
+      : [];
+    const extraSf = (parsed.subfactions || []).map((sf) => ({ ...sf, color }));
+    const mergedSf = [...baseSf, ...extraSf];
+    setParsedOverview('');
+    setReviewSubfactions(mergedSf);
+    setReviewEntities(parsed.entities || []);
+    setReviewSections(parsed.sections || []);
+    return {
+      overview: '',
+      subfactions: mergedSf,
+      entities: parsed.entities || [],
+      sections: parsed.sections || []
+    };
+  };
+
+  const handleWikipeizzaAndReview = () => {
+    if(parsedText.current!==wikiText){applyParsedToReviewState();parsedText.current=wikiText}
+    setReviewMode('form');
     setStep('review');
   };
 
   const handleFinalCreate = (e) => {
     e.preventDefault();
-    if (!name.trim() || !primus.trim()) return;
-    const dynId = `dyn-${Date.now()}`;
-    const parsed = parseStructuredPromptOutput(wikiText);
-    const overview = (parsed.isStructured && parsed.fields.panoramica) || `${name.trim()} è una dinastia di Rogue Trader guidata da ${primus.trim()}, schierata sul fronte ${affiliation} nella Coronid Prohibition Zone.`;
-    const sections = reviewSections.length > 0 ? reviewSections : (wikiText.trim() ? [{ title: 'I. Cronache Dinastiche', content: wikiText.trim() }] : []);
-    const subfactions = reviewSubfactions.length > 0 ? reviewSubfactions : (sfName.trim() ? [{ id: `sf-${Date.now()}`, name: sfName.trim(), category: sfCategory, emblemId: sfEmblemId, color, notes: '' }] : []);
+    if(step!=='review' && wikiText.trim()){handleWikipeizzaAndReview();return}
+    if (!name.trim() || !primus.trim())return window.alert('Inserisci Nome e Primus');
+    const dynId = `dyn-${crypto.randomUUID()}`;
+
+    const isAlreadyInReview = step === 'review';
+    const fallbackParsed = !isAlreadyInReview ? applyParsedToReviewState() : null;
+
+    const effectiveSections = isAlreadyInReview
+      ? reviewSections
+      : (fallbackParsed.sections.length > 0 ? fallbackParsed.sections : (wikiText.trim() ? [{ title: 'I. Cronache Dinastiche', content: wikiText.trim() }] : []));
+
+    const effectiveSubfactions = isAlreadyInReview
+      ? reviewSubfactions
+      : (fallbackParsed.subfactions.length > 0 ? fallbackParsed.subfactions : (sfName.trim() ? [{ id: `sf-${crypto.randomUUID()}`, name: sfName.trim(), category: sfCategory, emblemId: sfEmblemId, color, notes: '' }] : []));
+
+    const effectiveEntities = isAlreadyInReview ? reviewEntities : fallbackParsed.entities;
+    const effectiveOverviewBase = isAlreadyInReview ? parsedOverview : fallbackParsed.overview;
+
+    const overview =
+      effectiveOverviewBase ||
+      `${name.trim()} è una dinastia di Rogue Trader guidata da ${primus.trim()}, schierata sul fronte ${affiliation} nella Coronid Prohibition Zone.`;
 
     let nodeAction = null;
-    if (startMode === 'ai_map_pick' && selectedMapNodeId) {
-      nodeAction = { type: 'claim_existing', nodeId: selectedMapNodeId, label: data.nodes.find((n) => n.id === selectedMapNodeId)?.name };
+    const named=startMode==='from_wiki'&&data.nodes.find(n=>n.name.trim().toLowerCase()===(customStartNodeName.trim()||extractedWikiLocations[0]||'').toLowerCase());
+    if(startMode==='ai_map_pick'||named){
+      const target=named||aiRecommendedNodes.find(n=>n.id===selectedMapNodeId)||aiRecommendedNodes[0];
+      if(!target?.subUnits.some(s=>s.controllerId==='neutral'))return window.alert('Nessuna sub-unità libera. Scegli un altro punto di partenza.');
+      nodeAction={type:'claim_existing',nodeId:target.id,label:target.name};
     } else {
       const chosenName = startMode === 'from_wiki' ? customStartNodeName.trim() || extractedWikiLocations[0] || `Avamposto ${name.trim()}` : customStartNodeName.trim() || `Rifugio ${name.trim().split(' ').pop()}`;
       const { x, y } = generateFreeCoordinates(data.nodes, data.mapTier || 1);
       const connections = findNearestNodeIds(x, y, data.nodes, 2);
       const catObj = NODE_CATEGORIES.find((c) => c.id === customStartNodeCategory) || NODE_CATEGORIES[2];
       const newNode = {
-        id: `node-${Date.now()}`, name: chosenName, nodeCategory: catObj.id, type: catObj.label, coords: `CPZ-${Math.floor(10 + Math.random() * 89)} // ${x}.0N - ${y}.0E`, x, y,
-        zone: startMode === 'from_wiki' ? 'Origine Wiki Dinastia' : 'Generato da IA',
+        id: `node-${crypto.randomUUID()}`, name: chosenName, nodeCategory: catObj.id, type: catObj.label, coords: `CPZ-${Math.floor(10 + Math.random() * 89)} // ${x}.0N - ${y}.0E`, x, y,
+        zone: startMode === 'from_wiki' ? 'Origine Wiki Dinastia' : 'Avamposto dinastico',
         description: `Base operativa iniziale di ${name.trim()} (${primus.trim()}).`,
         connections,
         subUnits: [
-          { id: `su-${Date.now()}-1`, name: `Fortezza / Attracco ${name.trim()}`, controllerId: dynId, note: 'Punto di partenza iniziale.' },
-          { id: `su-${Date.now()}-2`, name: 'Settore Periferico', controllerId: 'neutral', note: 'Area adiacente contendibile.' }
+          { id: `su-${crypto.randomUUID()}-1`, name: `Fortezza / Attracco ${name.trim()}`, controllerId: dynId, note: 'Punto di partenza iniziale.' },
+          { id: `su-${crypto.randomUUID()}-2`, name: 'Settore Periferico', controllerId: 'neutral', note: 'Area adiacente contendibile.' }
         ]
       };
       nodeAction = { type: 'create_node', node: newNode, label: newNode.name };
     }
 
-    const newDynasty = { id: dynId, name: name.trim(), primus: primus.trim(), affiliation, origin: origin.trim() || 'Segmentum Obscurus', flagship: flagship.trim() || 'Incrociatore Dinastico', motto: motto.trim(), heraldry: "Stemma registrato nell'Archivio Tattico.", emblemId, color, bannerUrl: '', groupPhotoUrl: '', startingNodeId: nodeAction?.node?.id || nodeAction?.nodeId || null, overview, sections, subfactions };
-    const primusChar = { id: `char-${Date.now()}`, kind: 'character', dynastyId: dynId, subfactionId: null, name: primus.trim(), role: 'Rogue Trader Primus', status: 'Attivo', imageUrl: '', bio: `Detentore della Warrant of Trade di ${name.trim()}.`, honors: [{ id: `h-init-${Date.now()}`, type: 'Onorificenza', title: 'Ingresso nella Zona Proibita', date: '014.M31' }], evolution: '' };
-    const extraChars = reviewEntities.map((ent) => ({ ...ent, dynastyId: dynId, subfactionId: null, imageUrl: '', honors: [], evolution: '' }));
-    onCreate(newDynasty, [primusChar, ...extraChars], nodeAction);
+    const newDynasty = {
+      id: dynId,
+      name: name.trim(),
+      primus: primus.trim(),
+      affiliation,
+      origin: origin.trim() || 'Segmentum Obscurus',
+      flagship: flagship.trim() || 'Incrociatore Dinastico',
+      motto: motto.trim(),
+      heraldry: "Stemma registrato nell'Archivio Tattico.",
+      emblemId,
+      color,
+      bannerUrl: '',
+      groupPhotoUrl: '',
+      startingNodeId: nodeAction?.node?.id || nodeAction?.nodeId || null,
+      overview,
+      sections: effectiveSections,
+      subfactions: effectiveSubfactions
+    };
+    const primusChar = {
+      id: `char-${crypto.randomUUID()}`,
+      kind: 'character',
+      dynastyId: dynId,
+      subfactionId: null,
+      name: primus.trim(),
+      role: 'Rogue Trader Primus',
+      status: 'Attivo',
+      imageUrl: '',
+      bio: `Detentore della Warrant of Trade di ${name.trim()}.`,
+      honors: [{ id: `h-init-${crypto.randomUUID()}`, type: 'Onorificenza', title: 'Ingresso nella Zona Proibita', date: '014.M31' }],
+      evolution: ''
+    };
+    const extraChars = (effectiveEntities || []).map((ent) => ({ ...ent, dynastyId: dynId, subfactionId: null, imageUrl: '', honors: [], evolution: '' }));
+    const same=c=>c.kind==='character'&&c.name.trim().toLowerCase()===primus.trim().toLowerCase();
+    const imported=extraChars.find(same);
+    if(imported)Object.assign(primusChar,{bio:imported.bio||primusChar.bio,status:imported.status,role:imported.role||primusChar.role});
+    onCreate(newDynasty,[primusChar,...extraChars.filter(c=>!same(c))],nodeAction);
   };
 
   if (step === 'review') {
+    const previewOverview = parsedOverview || `${name.trim() || 'Nuova Dinastia'} guidata da ${primus.trim() || 'Primus'}.`;
     return (
       <ModalWrapper title="Revisione & Conferma Dinastia (Completa)" onClose={onClose} wide>
         <form onSubmit={handleFinalCreate} className="space-y-4 text-xs">
-          <p className="text-[11px] text-[#9CA3AF]">Verifica e modifica tutti i campi della Dinastia, Sottofazioni (con Note), Personaggi/Unità (con Ruolo e Bio) e Sezioni Wiki prima di salvare.</p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome Dinastia" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
-            <input required value={primus} onChange={(e) => setPrimus(e.target.value)} placeholder="Primus" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
-            <select value={affiliation} onChange={(e) => setAffiliation(e.target.value)} className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"><option value="Lealista">Lealista</option><option value="Traditore">Traditore</option><option value="Neutrale">Neutrale</option></select>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <input value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="Origine" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
-            <input value={flagship} onChange={(e) => setFlagship(e.target.value)} placeholder="Nave Ammiraglia" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
-            <input value={motto} onChange={(e) => setMotto(e.target.value)} placeholder="Motto" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
-            <div className="flex items-center gap-1.5">
-              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="w-7 h-7 bg-transparent border-0 cursor-pointer shrink-0" />
-              <select value={emblemId} onChange={(e) => setEmblemId(e.target.value)} className="flex-1 bg-[#0F1115] border border-[#C5A059]/30 rounded px-1.5 py-1.5 text-[#E6E0D4]">{EMBLEM_LIBRARY.map((em) => (<option key={em.id} value={em.id}>{em.label}</option>))}</select>
+          <div className="flex items-center justify-between gap-2 border-b border-[#C5A059]/20 pb-2">
+            <p className="text-[11px] text-[#9CA3AF]">Verifica i dati o passa all'anteprima impaginata prima di creare la dinastia.</p>
+            <div className="flex gap-1.5 shrink-0">
+              <button type="button" onClick={() => setReviewMode('form')} className={`px-2.5 py-1 rounded border text-[11px] inline-flex items-center gap-1 ${reviewMode === 'form' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}><Edit3 className="w-3 h-3" />Modifica</button>
+              <button type="button" onClick={() => setReviewMode('preview')} className={`px-2.5 py-1 rounded border text-[11px] inline-flex items-center gap-1 ${reviewMode === 'preview' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}><Eye className="w-3 h-3" />Anteprima Wiki</button>
             </div>
           </div>
 
-          <div className="p-3 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2">
-            <div className="flex items-center justify-between"><span className="text-[#E6C987] font-semibold">Sottofazioni ({reviewSubfactions.length})</span><button type="button" onClick={() => setReviewSubfactions((p) => [...p, { id: `sf-${Date.now()}`, name: 'Nuovo Reparto', category: SUBFACTION_CATEGORIES[0], emblemId: 'rogue_trader', color, notes: '' }])} className="text-[11px] text-[#C5A059] hover:underline">+ Aggiungi</button></div>
-            {reviewSubfactions.map((sf, idx) => (
-              <div key={sf.id || idx} className="space-y-1 border-b border-[#C5A059]/10 pb-2">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
-                  <input value={sf.name} onChange={(e) => { const val = e.target.value; const auto = autoDetectSubfactionCategory(val); setReviewSubfactions((prev) => prev.map((x, i) => (i === idx ? { ...x, name: val, category: auto || x.category, emblemId: auto ? suggestEmblemId(auto) : x.emblemId } : x))); }} className="sm:col-span-5 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]" />
-                  <select value={sf.category} onChange={(e) => { const cat = e.target.value; setReviewSubfactions((prev) => prev.map((x, i) => (i === idx ? { ...x, category: cat, emblemId: suggestEmblemId(cat) } : x))); }} className="sm:col-span-6 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]">{SUBFACTION_CATEGORIES.map((c) => (<option key={c} value={c}>{c}</option>))}</select>
-                  <button type="button" onClick={() => setReviewSubfactions((p) => p.filter((_, i) => i !== idx))} className="sm:col-span-1 text-red-300 text-center">×</button>
+          {reviewMode === 'preview' ? (
+            <div className="p-4 rounded-lg bg-[#101318] border border-[#C5A059]/35 space-y-4">
+              <div className="flex items-center gap-3 border-b border-[#C5A059]/20 pb-3">
+                <HeraldryEmblemSVG emblemId={emblemId} color={color} className="w-11 h-11 shrink-0" />
+                <div>
+                  <div className="font-imperial text-lg font-bold text-[#F3DFB1]">{name || 'Senza Nome'}</div>
+                  <div className="text-[11px] text-[#C5A059]">Primus: {primus || '—'} · {affiliation} {motto ? `· «${motto}»` : ''}</div>
                 </div>
-                <input value={sf.notes || ''} onChange={(e) => setReviewSubfactions((prev) => prev.map((x, i) => (i === idx ? { ...x, notes: e.target.value } : x)))} placeholder="Note sulla sottofazione..." className="w-full bg-[#0F1115] border border-[#C5A059]/15 rounded px-2 py-1 text-[11px] text-[#9CA3AF]" />
               </div>
-            ))}
-          </div>
+              <p className="text-xs text-[#D8D1C4] leading-relaxed">{previewOverview}</p>
+              {reviewSections.map((sec, idx) => (
+                <div key={idx} className="space-y-1.5 pt-2 border-t border-[#C5A059]/15">
+                  <h4 className="font-imperial text-sm text-[#E6C987]">{sec.title}</h4>
+                  <WikiRichBlocks content={sec.content} entities={[]} onNavigate={() => {}} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome Dinastia" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <input required value={primus} onChange={(e) => setPrimus(e.target.value)} placeholder="Primus" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <select value={affiliation} onChange={(e) => setAffiliation(e.target.value)} className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]"><option value="Lealista">Lealista</option><option value="Traditore">Traditore</option><option value="Neutrale">Neutrale</option></select>
+              </div>
+              <textarea aria-label="Panoramica" className="w-full bg-[#101318] p-2" value={parsedOverview} onChange={e=>setParsedOverview(e.target.value)}/><div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <input value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="Origine" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <input value={flagship} onChange={(e) => setFlagship(e.target.value)} placeholder="Nave Ammiraglia" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <input value={motto} onChange={(e) => setMotto(e.target.value)} placeholder="Motto" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <div className="flex items-center gap-1.5">
+                  <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="w-7 h-7 bg-transparent border-0 cursor-pointer shrink-0" />
+                  <select value={emblemId} onChange={(e) => setEmblemId(e.target.value)} className="flex-1 bg-[#0F1115] border border-[#C5A059]/30 rounded px-1.5 py-1.5 text-[#E6E0D4]">{EMBLEM_LIBRARY.map((em) => (<option key={em.id} value={em.id}>{em.label}</option>))}</select>
+                </div>
+              </div>
 
-          <div className="p-3 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2">
-            <div className="flex items-center justify-between"><span className="text-[#E6C987] font-semibold">Personaggi & Unità ({reviewEntities.length})</span><button type="button" onClick={() => setReviewEntities((p) => [...p, { id: `ent-${Date.now()}`, kind: 'character', name: 'Nuova Voce', role: 'Ufficiale', status: 'Attivo', bio: '' }])} className="text-[11px] text-[#C5A059] hover:underline">+ Aggiungi</button></div>
-            {reviewEntities.map((ent, idx) => (
-              <div key={ent.id || idx} className="space-y-1 border-b border-[#C5A059]/10 pb-2">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
-                  <input value={ent.name} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} className="sm:col-span-4 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]" />
-                  <select value={ent.kind} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, kind: e.target.value } : x)))} className="sm:col-span-3 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]"><option value="character">Personaggio</option><option value="unit">Unità</option></select>
-                  <select value={ent.status} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, status: e.target.value } : x)))} className="sm:col-span-4 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]">{CHARACTER_STATUSES.map((s) => (<option key={s} value={s}>{s}</option>))}</select>
-                  <button type="button" onClick={() => setReviewEntities((p) => p.filter((_, i) => i !== idx))} className="sm:col-span-1 text-red-300 text-center">×</button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <input value={ent.role || ''} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, role: e.target.value } : x)))} placeholder="Ruolo / Tipo..." className="bg-[#0F1115] border border-[#C5A059]/15 rounded px-2 py-1 text-[11px] text-[#D1C9BA]" />
-                  <input value={ent.bio || ''} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, bio: e.target.value } : x)))} placeholder="Breve bio..." className="bg-[#0F1115] border border-[#C5A059]/15 rounded px-2 py-1 text-[11px] text-[#9CA3AF]" />
-                </div>
+              <div className="p-3 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2">
+                <div className="flex items-center justify-between"><span className="text-[#E6C987] font-semibold">Sottofazioni ({reviewSubfactions.length})</span><button type="button" onClick={() => setReviewSubfactions((p) => [...p, { id: `sf-${crypto.randomUUID()}`, name: 'Nuovo Reparto', category: SUBFACTION_CATEGORIES[0], emblemId: 'rogue_trader', color, notes: '' }])} className="text-[11px] text-[#C5A059] hover:underline">+ Aggiungi</button></div>
+                {reviewSubfactions.map((sf, idx) => (
+                  <div key={sf.id || idx} className="space-y-1 border-b border-[#C5A059]/10 pb-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
+                      <input value={sf.name} onChange={(e) => { const val = e.target.value; const auto = autoDetectSubfactionCategory(val); setReviewSubfactions((prev) => prev.map((x, i) => (i === idx ? { ...x, name: val, category: auto || x.category, emblemId: auto ? suggestEmblemId(auto) : x.emblemId } : x))); }} className="sm:col-span-5 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]" />
+                      <select value={sf.category} onChange={(e) => { const cat = e.target.value; setReviewSubfactions((prev) => prev.map((x, i) => (i === idx ? { ...x, category: cat, emblemId: suggestEmblemId(cat) } : x))); }} className="sm:col-span-6 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]">{SUBFACTION_CATEGORIES.map((c) => (<option key={c} value={c}>{c}</option>))}</select>
+                      <button type="button" onClick={() => setReviewSubfactions((p) => p.filter((_, i) => i !== idx))} className="sm:col-span-1 text-red-300 text-center">×</button>
+                    </div>
+                    <select className="bg-[#101318]" aria-label="Emblema" value={sf.emblemId} onChange={e=>setReviewSubfactions(p=>p.map(x=>x.id===sf.id?{...x,emblemId:e.target.value}:x))}>{EMBLEM_LIBRARY.map(em=><option key={em.id} value={em.id}>{em.label}</option>)}</select><input value={sf.notes || ''} onChange={(e) => setReviewSubfactions((prev) => prev.map((x, i) => (i === idx ? { ...x, notes: e.target.value } : x)))} placeholder="Note sulla sottofazione..." className="w-full bg-[#0F1115] border border-[#C5A059]/15 rounded px-2 py-1 text-[11px] text-[#9CA3AF]" />
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
 
-          <div className="p-3 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2">
-            <div className="flex items-center justify-between"><span className="text-[#E6C987] font-semibold">Sezioni Wiki ({reviewSections.length})</span><button type="button" onClick={() => setReviewSections((p) => [...p, { title: 'Nuova Sezione', content: '' }])} className="text-[11px] text-[#C5A059] hover:underline">+ Aggiungi Sezione</button></div>
-            {reviewSections.map((sec, idx) => (
-              <div key={idx} className="space-y-1">
-                <div className="flex gap-1.5">
-                  <input value={sec.title} onChange={(e) => setReviewSections((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))} className="flex-1 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6C987] font-semibold" />
-                  <button type="button" onClick={() => setReviewSections((p) => p.filter((_, i) => i !== idx))} className="px-2 text-red-300">×</button>
-                </div>
-                <textarea rows={2} value={sec.content} onChange={(e) => setReviewSections((prev) => prev.map((x, i) => (i === idx ? { ...x, content: e.target.value } : x)))} className="w-full bg-[#0F1115] border border-[#C5A059]/15 rounded px-2 py-1 text-[11px] text-[#D1C9BA]" />
+              <div className="p-3 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2">
+                <div className="flex items-center justify-between"><span className="text-[#E6C987] font-semibold">Personaggi & Unità ({reviewEntities.length})</span><button type="button" onClick={() => setReviewEntities((p) => [...p, { id: `ent-${crypto.randomUUID()}`, kind: 'character', name: 'Nuova Voce', role: 'Ufficiale', status: 'Attivo', bio: '' }])} className="text-[11px] text-[#C5A059] hover:underline">+ Aggiungi</button></div>
+                {reviewEntities.map((ent, idx) => (
+                  <div key={ent.id || idx} className="space-y-1 border-b border-[#C5A059]/10 pb-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
+                      <input value={ent.name} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} className="sm:col-span-4 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]" />
+                      <select value={ent.kind} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, kind: e.target.value } : x)))} className="sm:col-span-3 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]"><option value="character">Personaggio</option><option value="unit">Unità</option></select>
+                      <select value={ent.status} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, status: e.target.value } : x)))} className="sm:col-span-4 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]">{CHARACTER_STATUSES.map((s) => (<option key={s} value={s}>{s}</option>))}</select>
+                      <button type="button" onClick={() => setReviewEntities((p) => p.filter((_, i) => i !== idx))} className="sm:col-span-1 text-red-300 text-center">×</button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <input value={ent.role || ''} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, role: e.target.value } : x)))} placeholder="Ruolo / Tipo..." className="bg-[#0F1115] border border-[#C5A059]/15 rounded px-2 py-1 text-[11px] text-[#D1C9BA]" />
+                      <input value={ent.bio || ''} onChange={(e) => setReviewEntities((prev) => prev.map((x, i) => (i === idx ? { ...x, bio: e.target.value } : x)))} placeholder="Breve bio..." className="bg-[#0F1115] border border-[#C5A059]/15 rounded px-2 py-1 text-[11px] text-[#9CA3AF]" />
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+
+              <div className="p-3 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2">
+                <div className="flex items-center justify-between"><span className="text-[#E6C987] font-semibold">Sezioni Wiki ({reviewSections.length})</span><button type="button" onClick={() => setReviewSections((p) => [...p, { title: 'Nuova Sezione', content: '' }])} className="text-[11px] text-[#C5A059] hover:underline">+ Aggiungi Sezione</button></div>
+                {reviewSections.map((sec, idx) => (
+                  <div key={idx} className="space-y-1">
+                    <div className="flex gap-1.5">
+                      <input value={sec.title} onChange={(e) => setReviewSections((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))} className="flex-1 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6C987] font-semibold" />
+                      <button type="button" onClick={() => setReviewSections((p) => p.filter((_, i) => i !== idx))} className="px-2 text-red-300">×</button>
+                    </div>
+                    <textarea rows={2} value={sec.content} onChange={(e) => setReviewSections((prev) => prev.map((x, i) => (i === idx ? { ...x, content: e.target.value } : x)))} className="w-full bg-[#0F1115] border border-[#C5A059]/15 rounded px-2 py-1 text-[11px] text-[#D1C9BA]" />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
 
           <div className="flex gap-2">
             <button type="button" onClick={() => setStep('edit')} className="px-4 py-2 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[#E6C987]">← Indietro</button>
@@ -2765,11 +3431,23 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
           <div className="flex items-center gap-1.5 text-[#E6C987] font-imperial text-sm"><MapPin className="w-4 h-4 text-[#C5A059]" />Punto di Partenza sulla Mappa Stellare</div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button type="button" onClick={() => setStartMode('from_wiki')} className={`p-2 rounded border text-left ${startMode === 'from_wiki' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'}`}><div className="font-semibold">A) Da Testo Wiki</div></button>
-            <button type="button" onClick={() => setStartMode('ai_map_pick')} className={`p-2 rounded border text-left ${startMode === 'ai_map_pick' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'}`}><div className="font-semibold">B) Consigliato da IA</div></button>
-            <button type="button" onClick={() => setStartMode('ai_new_node')} className={`p-2 rounded border text-left ${startMode === 'ai_new_node' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'}`}><div className="font-semibold">C) Nuovo Nodo IA</div></button>
+            <button type="button" onClick={() => setStartMode('ai_map_pick')} className={`p-2 rounded border text-left ${startMode === 'ai_map_pick' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'}`}><div className="font-semibold">B) Nodi con posti liberi</div></button>
+            <button type="button" onClick={() => setStartMode('ai_new_node')} className={`p-2 rounded border text-left ${startMode === 'ai_new_node' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#161920] border-[#C5A059]/20 text-[#9CA3AF]'}`}><div className="font-semibold">C) Nuovo nodo automatico</div></button>
           </div>
-          {startMode === 'from_wiki' && (<div className="grid grid-cols-1 sm:grid-cols-2 gap-2"><input value={customStartNodeName} onChange={(e) => setCustomStartNodeName(e.target.value)} placeholder="Nome nodo (es. Saxum Iuramenti)" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" /><select value={customStartNodeCategory} onChange={(e) => setCustomStartNodeCategory(e.target.value)} className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]">{NODE_CATEGORIES.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}</select></div>)}
-          {startMode === 'ai_map_pick' && (<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{aiRecommendedNodes.map((n) => (<button key={n.id} type="button" onClick={() => setSelectedMapNodeId(n.id)} className={`p-2 rounded border text-left ${selectedMapNodeId === n.id ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#161920] border-[#C5A059]/20 text-[#D1C9BA]'}`}><div className="font-semibold truncate">{n.name}</div><div className="text-[10px] text-[#9CA3AF]">{n.neutralCount} libere</div></button>))}</div>)}
+          {startMode === 'from_wiki' && (
+            <div className="space-y-2">
+              {extractedWikiLocations.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-[#9CA3AF]">Luoghi rilevati nel testo:</span>
+                  {extractedWikiLocations.map((loc) => (
+                    <button key={loc} type="button" onClick={() => setCustomStartNodeName(loc)} className="px-2 py-0.5 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[11px] text-[#E6C987]">{loc}</button>
+                  ))}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2"><input value={customStartNodeName} onChange={(e) => setCustomStartNodeName(e.target.value)} placeholder="Nome nodo (es. Saxum Iuramenti)" className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" /><select value={customStartNodeCategory} onChange={(e) => setCustomStartNodeCategory(e.target.value)} className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]">{NODE_CATEGORIES.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}</select></div>
+            </div>
+          )}
+          {startMode === 'ai_map_pick' && (<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{aiRecommendedNodes.map((n) => (<button key={n.id} type="button" onClick={() => setSelectedMapNodeId(n.id)} className={`p-2 rounded border text-left ${(selectedMapNodeId||aiRecommendedNodes[0]?.id) === n.id ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#161920] border-[#C5A059]/20 text-[#D1C9BA]'}`}><div className="font-semibold truncate">{n.name}</div><div className="text-[10px] text-[#9CA3AF]">{n.neutralCount} libere</div></button>))}</div>)}
           {startMode === 'ai_new_node' && (<div className="grid grid-cols-1 sm:grid-cols-2 gap-2"><input value={customStartNodeName} onChange={(e) => setCustomStartNodeName(e.target.value)} placeholder="Nome nuovo avamposto..." className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" /><select value={customStartNodeCategory} onChange={(e) => setCustomStartNodeCategory(e.target.value)} className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]">{NODE_CATEGORIES.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}</select></div>)}
         </div>
         <div className="p-3.5 rounded-lg bg-[#101318] border border-[#C5A059]/25 space-y-2">
@@ -2781,8 +3459,8 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-2">
-          <button type="button" onClick={handleWikipeizzaAndReview} className="flex-1 py-2.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/50 text-[#E6C987] font-semibold">Wikipeizza & Revisiona Dati →</button>
-          <button type="submit" className="flex-1 py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold">Crea Dinastia Subito</button>
+          <button type="button" onClick={handleWikipeizzaAndReview} className="flex-1 py-2.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/50 text-[#E6C987] font-semibold">Importa e revisiona →</button>
+          <button type="submit" className="flex-1 py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold">{wikiText.trim()?'Revisiona prima di creare':'Crea Dinastia Subito'}</button>
         </div>
       </form>
     </ModalWrapper>
@@ -2797,7 +3475,7 @@ function AddSubfactionModal({ dynasty, onClose, onAdd }) {
   const [notes, setNotes] = useState('');
   return (
     <ModalWrapper title={`Aggrega Sottofazione — ${dynasty?.name || ''}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); if (!name.trim()) return; onAdd({ id: `sf-${Date.now()}`, name: name.trim(), category, emblemId, color, notes: notes.trim() }); }} className="space-y-3 text-xs">
+      <form onSubmit={(e) => { e.preventDefault(); if (!name.trim()) return; onAdd({ id: `sf-${crypto.randomUUID()}`, name: name.trim(), category, emblemId, color, notes: notes.trim() }); }} className="space-y-3 text-xs">
         <div><label className="block text-[#C5A059] mb-1">Categoria Horus Heresy</label><select value={category} onChange={(e) => { setCategory(e.target.value); const suggested = suggestEmblemId(e.target.value); setEmblemId(suggested); const found = EMBLEM_LIBRARY.find((x) => x.id === suggested); if (found) setColor(found.defaultColor); }} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]">{SUBFACTION_CATEGORIES.map((c) => (<option key={c} value={c}>{c}</option>))}</select></div>
         <div><label className="block text-[#C5A059] mb-1">Nome della Formazione *</label><input required value={name} onChange={(e) => { const val = e.target.value; setName(val); const autoCat = autoDetectSubfactionCategory(val); if (autoCat) { setCategory(autoCat); setEmblemId(suggestEmblemId(autoCat)); } }} placeholder="es. 418ª Coorte Solar Auxilia" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
         <div><label className="block text-[#C5A059] mb-1">Emblema Araldico</label><div className="flex items-center gap-2.5"><HeraldryEmblemSVG emblemId={emblemId} color={color} className="w-10 h-10 shrink-0" /><select value={emblemId} onChange={(e) => setEmblemId(e.target.value)} className="flex-1 bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-2 text-[#E6E0D4]">{EMBLEM_LIBRARY.map((em) => (<option key={em.id} value={em.id}>{em.label}</option>))}</select><input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="w-9 h-9 bg-transparent border-0 cursor-pointer shrink-0" /></div></div>
@@ -2820,13 +3498,13 @@ function AddCharacterModal({ kind, dynasty, onClose, onAdd }) {
   const handlePhoto = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const { url } = await uploadImageSmart(file, `characters/new`, 900, 0.82);
+    let url; try{({url}=await uploadImageSmart(file,'characters/new',900,0.82))}catch(err){window.alert(err.message);return}
     setImageUrl(url);
   };
 
   return (
     <ModalWrapper title={isUnit ? 'Nuova Unità Nominativa' : 'Nuovo Personaggio / Comandante'} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); if (!name.trim()) return; onAdd({ id: `${isUnit ? 'unit' : 'char'}-${Date.now()}`, kind, dynastyId: dynasty?.id || '', subfactionId: subfactionId || null, name: name.trim(), role: roleTitle.trim() || (isUnit ? 'Unità Nominativa' : 'Ufficiale'), status, imageUrl, bio: bio.trim() || 'In servizio attivo nella Coronid Prohibition Zone.', honors: [], evolution: '' }); }} className="space-y-3 text-xs">
+      <form onSubmit={(e) => { e.preventDefault(); if (!name.trim()) return; onAdd({ id: `${isUnit ? 'unit' : 'char'}-${crypto.randomUUID()}`, kind, dynastyId: dynasty?.id || '', subfactionId: subfactionId || null, name: name.trim(), role: roleTitle.trim() || (isUnit ? 'Unità Nominativa' : 'Ufficiale'), status, imageUrl, bio: bio.trim() || 'In servizio attivo nella Coronid Prohibition Zone.', honors: [], evolution: '' }); }} className="space-y-3 text-xs">
         <div><label className="block text-[#C5A059] mb-1">Nome *</label><input required value={name} onChange={(e) => setName(e.target.value)} placeholder={isUnit ? 'es. 31ª Compagnia Breacher' : 'es. Centurione Hadran Morn'} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div><label className="block text-[#C5A059] mb-1">Ruolo / Titolo</label><input value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} placeholder={isUnit ? 'es. Fanteria Pesante' : 'es. Rogue Trader Scion'} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
@@ -2841,8 +3519,7 @@ function AddCharacterModal({ kind, dynasty, onClose, onAdd }) {
   );
 }
 
-// PUNTO D: BattleWizardModal ora permette di aggiornare lo stato operativo di ogni personaggio coinvolto
-function BattleWizardModal({ data, onClose, onCreate }) {
+function BattleWizardModal({ session, data, onClose, onCreate }) {
   const factionOptions = [
     ...data.dynasties.map((d) => ({ id: d.id, name: d.name })),
     { id: 'cordon-gholem', name: 'Forze Autonome del Cordone / Gholem-Ships' },
@@ -2852,11 +3529,12 @@ function BattleWizardModal({ data, onClose, onCreate }) {
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('014.M31');
-  const [commanderA, setCommanderA] = useState(factionOptions[0]?.id || 'cordon-gholem');
+  const [commanderA, setCommanderA] = useState(session?.dynastyId || factionOptions[0]?.id || 'cordon-gholem');
   const [alliesA, setAlliesA] = useState([]);
-  const [commanderB, setCommanderB] = useState(factionOptions[1]?.id || factionOptions[0]?.id || 'neutral-garrison');
+  const [commanderB, setCommanderB] = useState(factionOptions.find(f=>f.id!==commanderA)?.id || 'neutral-garrison');
   const [alliesB, setAlliesB] = useState([]);
   const [outcomeKey, setOutcomeKey] = useState('decisive_a');
+  const [conquestBeneficiaryId, setConquestBeneficiaryId] = useState('');
   const [notes, setNotes] = useState('');
   const [customQuote, setCustomQuote] = useState('');
   const [selectedCharIds, setSelectedCharIds] = useState([]);
@@ -2864,6 +3542,9 @@ function BattleWizardModal({ data, onClose, onCreate }) {
   const [battleImageUrl, setBattleImageUrl] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
 
+  const sides=[commanderA,...alliesA,commanderB,...alliesB];
+  const duplicate=new Set(sides).size!==sides.length || (session?.role==='player'&&!sides.includes(session.dynastyId));
+  const eligible=data.characters.filter(c=>sides.includes(c.dynastyId));
   const isMegabattle = alliesA.length > 0 || alliesB.length > 0;
   const availableNodes = useMemo(
     () => getContactNodesForBattle(data.nodes, [commanderA, ...alliesA], [commanderB, ...alliesB], isMegabattle, realDynastyIds),
@@ -2881,6 +3562,21 @@ function BattleWizardModal({ data, onClose, onCreate }) {
   const sideALabel = [commanderA, ...alliesA].filter(Boolean).map(getFactionName).join(' + ');
   const sideBLabel = [commanderB, ...alliesB].filter(Boolean).map(getFactionName).join(' + ');
 
+  const winningDynastyCandidates = useMemo(() => {
+    const sideIds = (outcomeKey === 'decisive_a' || outcomeKey === 'marginal_a')
+      ? [commanderA, ...alliesA]
+      : (outcomeKey === 'decisive_b' || outcomeKey === 'marginal_b')
+      ? [commanderB, ...alliesB]
+      : [];
+    return Array.from(new Set(sideIds)).filter((id) => realDynastyIds.has(id));
+  }, [outcomeKey, commanderA, alliesA, commanderB, alliesB, realDynastyIds]);
+
+  useEffect(() => {
+    if (!winningDynastyCandidates.includes(conquestBeneficiaryId)) {
+      setConquestBeneficiaryId(winningDynastyCandidates[0] || '');
+    }
+  }, [winningDynastyCandidates, conquestBeneficiaryId]);
+
   const outcomeOptions = [
     { key: 'decisive_a', label: `Vittoria Decisiva — ${sideALabel}` },
     { key: 'marginal_a', label: `Vittoria Marginale — ${sideALabel}` },
@@ -2889,26 +3585,26 @@ function BattleWizardModal({ data, onClose, onCreate }) {
     { key: 'decisive_b', label: `Vittoria Decisiva — ${sideBLabel}` }
   ];
 
+  const [uploading,setUploading]=useState(false);
   const handlePhoto = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const { url } = await uploadImageSmart(file, `battles/new`, 1200, 0.82);
-    setBattleImageUrl(url);
+    setUploading(true); try{const { url } = await uploadImageSmart(file, `battles/new`, 1200, 0.82);
+    setBattleImageUrl(url)}catch{window.alert('Caricamento fallito')}finally{setUploading(false)}
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!title.trim() || !selectedNode) return;
+    if (uploading || !title.trim() || !selectedNode || duplicate || !availableNodes.some(n=>n.id===nodeId)) return;
     setIsGenerating(true);
     const subUnit = selectedNode.subUnits?.find((su) => su.id === subUnitId);
     const outcomeLabel = outcomeOptions.find((o) => o.key === outcomeKey)?.label || outcomeOptions[0].label;
 
-    let conquestUpdate = null;
-    if ((outcomeKey === 'decisive_a' || outcomeKey === 'marginal_a') && realDynastyIds.has(commanderA) && subUnit) {
-      conquestUpdate = { nodeId: selectedNode.id, subUnitId: subUnit.id, winnerDynastyId: commanderA };
-    } else if ((outcomeKey === 'decisive_b' || outcomeKey === 'marginal_b') && realDynastyIds.has(commanderB) && subUnit) {
-      conquestUpdate = { nodeId: selectedNode.id, subUnitId: subUnit.id, winnerDynastyId: commanderB };
-    }
+    const resolvedWinnerId = conquestBeneficiaryId || winningDynastyCandidates[0] || '';
+    const conquestUpdate =
+      outcomeKey !== 'draw' && resolvedWinnerId && subUnit && subUnit.controllerId !== resolvedWinnerId
+        ? { nodeId: selectedNode.id, subUnitId: subUnit.id, winnerDynastyId: resolvedWinnerId }
+        : null;
 
     let finalQuote = customQuote.trim();
     if (!finalQuote) {
@@ -2922,7 +3618,7 @@ function BattleWizardModal({ data, onClose, onCreate }) {
     }
 
     const newBattle = {
-      id: `battle-${Date.now()}`,
+      id: `battle-${crypto.randomUUID()}`,
       title: title.trim(),
       date: date.trim() || '014.M31',
       nodeId: selectedNode.id,
@@ -2930,7 +3626,8 @@ function BattleWizardModal({ data, onClose, onCreate }) {
       belligerentA: sideALabel,
       belligerentB: sideBLabel,
       outcome: outcomeLabel,
-      characterIds: selectedCharIds,
+      characterIds: selectedCharIds.filter(id=>eligible.some(c=>c.id===id)),
+      mine:true, resolution:{sideA:[commanderA,...alliesA],sideB:[commanderB,...alliesB],outcomeKey,subUnitId,winner:resolvedWinnerId,previousController:subUnit?.controllerId||null,statusChanges:eligible.filter(c=>selectedCharIds.includes(c.id)&&charStatusUpdates[c.id]).map(c=>({id:c.id,before:c.status,after:charStatusUpdates[c.id]}))},
       imageUrl: battleImageUrl,
       quote: finalQuote,
       summary: notes.trim() || `Nel ${date}, presso ${selectedNode.name}${subUnit ? ` (${subUnit.name})` : ''}, ${sideALabel} ha affrontato ${sideBLabel}. Esito: ${outcomeLabel}.`,
@@ -2938,7 +3635,7 @@ function BattleWizardModal({ data, onClose, onCreate }) {
     };
 
     setIsGenerating(false);
-    onCreate(newBattle, charStatusUpdates, conquestUpdate);
+    onCreate(newBattle, Object.fromEntries(Object.entries(charStatusUpdates).filter(([id])=>newBattle.characterIds.includes(id))), conquestUpdate);
   };
 
   return (
@@ -2964,18 +3661,28 @@ function BattleWizardModal({ data, onClose, onCreate }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {duplicate&&<p role="alert" className="text-red-300">Ogni fazione può comparire una sola volta. Se sei un giocatore, includi la tua dinastia.</p>}<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label className="block text-[#C5A059] mb-1">Nodo Stellare {isMegabattle ? '(Megabattle: tutti i partecipanti)' : '(Solo nodi a contatto)'}</label><select value={nodeId} onChange={(e) => setNodeId(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">{availableNodes.length > 0 ? availableNodes.map((n) => (<option key={n.id} value={n.id}>{n.name}</option>)) : (<option value="">Nessun nodo a contatto diretto</option>)}</select></div>
-          <div><label className="block text-[#C5A059] mb-1">Sub-Unità / Subsetttore Conteso</label><select value={subUnitId} onChange={(e) => setSubUnitId(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">{(selectedNode?.subUnits || []).map((su) => (<option key={su.id} value={su.id}>{su.name}</option>))}</select></div>
+          <div><label className="block text-[#C5A059] mb-1">Sub-Unità / Subsettore Conteso</label><select value={subUnitId} onChange={(e) => setSubUnitId(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">{(selectedNode?.subUnits || []).map((su) => (<option key={su.id} value={su.id}>{su.name}</option>))}</select></div>
         </div>
 
-        <div><label className="block text-[#C5A059] mb-1">Esito dello Scontro (conquista automatica sub-unità)</label><select value={outcomeKey} onChange={(e) => setOutcomeKey(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">{outcomeOptions.map((o) => (<option key={o.key} value={o.key}>{o.label}</option>))}</select></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label className="block text-[#C5A059] mb-1">Esito dello Scontro</label><select value={outcomeKey} onChange={(e) => setOutcomeKey(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">{outcomeOptions.map((o) => (<option key={o.key} value={o.key}>{o.label}</option>))}</select></div>
+          {winningDynastyCandidates.length > 0 && (
+            <div>
+              <label className="block text-[#C5A059] mb-1">Assegna Conquista Sub-Unità a</label>
+              <select value={conquestBeneficiaryId} onChange={(e) => setConquestBeneficiaryId(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">
+                {winningDynastyCandidates.map((did) => (<option key={did} value={did}>{getFactionName(did)}</option>))}
+              </select>
+            </div>
+          )}
+        </div>
 
         {data.characters.length > 0 && (
           <div className="space-y-2">
             <label className="block text-[#C5A059]">Personaggi & Unità Presenti</label>
             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded bg-[#0F1115] border border-[#C5A059]/20">
-              {data.characters.map((c) => {
+              {eligible.map((c) => {
                 const sel = selectedCharIds.includes(c.id);
                 return (
                   <button key={c.id} type="button" onClick={() => { setSelectedCharIds((prev) => (prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id])); }} className={`px-2 py-1 rounded text-[11px] border ${sel ? 'bg-[#C5A059] text-[#0F1115] border-[#C5A059] font-semibold' : 'bg-[#161920] text-[#D1C9BA] border-[#C5A059]/25'}`}>{c.name}</button>
@@ -2986,13 +3693,13 @@ function BattleWizardModal({ data, onClose, onCreate }) {
               <div className="p-2.5 rounded bg-[#101318] border border-[#C5A059]/25 space-y-1.5">
                 <div className="text-[11px] text-[#E6C987] font-semibold">Esito Personaggi / Unità (Ferite o Caduti)</div>
                 {selectedCharIds.map((cid) => {
-                  const ch = data.characters.find((x) => x.id === cid);
+                  const ch = eligible.find((x) => x.id === cid);
                   if (!ch) return null;
                   return (
                     <div key={cid} className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-[#D1C9BA] truncate">{ch.name}</span>
                       <select
-                        value={charStatusUpdates[cid] || ch.status || 'Attivo'}
+                        disabled={session?.role!=="admin"&&session?.dynastyId!==ch.dynastyId} value={charStatusUpdates[cid] || ch.status || 'Attivo'}
                         onChange={(e) => setCharStatusUpdates((prev) => ({ ...prev, [cid]: e.target.value }))}
                         className="bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1 text-[#E6C987]"
                       >
@@ -3013,7 +3720,7 @@ function BattleWizardModal({ data, onClose, onCreate }) {
           <div><label className="block text-[#C5A059] mb-1">Pict-Capture (Foto Battaglia)</label><input type="file" accept="image/*" onChange={handlePhoto} className="text-[11px] text-[#9CA3AF] mt-1" /></div>
         </div>
 
-        <button type="submit" disabled={availableNodes.length === 0 || isGenerating} className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-40 text-[#0F1115] font-semibold flex items-center justify-center gap-2">
+        <button type="submit" disabled={duplicate || uploading || availableNodes.length === 0 || isGenerating} className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-40 text-[#0F1115] font-semibold flex items-center justify-center gap-2">
           {isGenerating && <Loader2 className="w-4 h-4" />}
           <span>Archivia Battaglia & Aggiorna Mappa</span>
         </button>
@@ -3029,7 +3736,7 @@ function AddNodeModal({ data, onClose, onAdd }) {
   const [description, setDescription] = useState('');
   return (
     <ModalWrapper title="Aggiungi Nuovo Nodo Stellare (GM)" onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); if (!name.trim()) return; const cat = NODE_CATEGORIES.find((c) => c.id === nodeCategory) || NODE_CATEGORIES[0]; const { x, y } = generateFreeCoordinates(data.nodes, data.mapTier || 1); const connections = findNearestNodeIds(x, y, data.nodes, 2); onAdd({ id: `node-${Date.now()}`, name: name.trim(), nodeCategory: cat.id, type: cat.label, coords: `CPZ-GM // ${x}.0N - ${y}.0E`, x, y, zone: zone.trim() || 'Interno Proibito', description: description.trim() || 'Settore recentemente cartografato nella Coronid Prohibition Zone.', connections, subUnits: [{ id: `su-${Date.now()}-1`, name: 'Settore Primario', controllerId: 'neutral', note: 'Obiettivo strategico.' }, { id: `su-${Date.now()}-2`, name: 'Accesso Orbitale', controllerId: 'neutral', note: 'Zona di sbarco.' }] }); }} className="space-y-3 text-xs">
+      <form onSubmit={(e) => { e.preventDefault(); if (!name.trim()) return; const cat = NODE_CATEGORIES.find((c) => c.id === nodeCategory) || NODE_CATEGORIES[0]; const { x, y } = generateFreeCoordinates(data.nodes, data.mapTier || 1); const connections = findNearestNodeIds(x, y, data.nodes, 2); onAdd({ id: `node-${crypto.randomUUID()}`, name: name.trim(), nodeCategory: cat.id, type: cat.label, coords: `CPZ-GM // ${x}.0N - ${y}.0E`, x, y, zone: zone.trim() || 'Interno Proibito', description: description.trim() || 'Settore recentemente cartografato nella Coronid Prohibition Zone.', connections, subUnits: [{ id: `su-${crypto.randomUUID()}-1`, name: 'Settore Primario', controllerId: 'neutral', note: 'Obiettivo strategico.' }, { id: `su-${crypto.randomUUID()}-2`, name: 'Accesso Orbitale', controllerId: 'neutral', note: 'Zona di sbarco.' }] }); }} className="space-y-3 text-xs">
         <div><label className="block text-[#C5A059] mb-1">Nome Nodo *</label><input required value={name} onChange={(e) => setName(e.target.value)} placeholder='es. Hulk "Omen of Iron"' className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
         <div><label className="block text-[#C5A059] mb-1">Tipologia Cartografica</label><select value={nodeCategory} onChange={(e) => setNodeCategory(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]">{NODE_CATEGORIES.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}</select></div>
         <div><label className="block text-[#C5A059] mb-1">Settore / Zona</label><input value={zone} onChange={(e) => setZone(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
@@ -3038,4 +3745,27 @@ function AddNodeModal({ data, onClose, onAdd }) {
       </form>
     </ModalWrapper>
   );
+}
+function normalizeRoutes(nodes){
+ const links=new Map(nodes.map(n=>[n.id,new Set()]));
+ for(const n of nodes)for(const id of n.connections||[])if(id!==n.id&&links.has(id)){
+   links.get(id).add(n.id);links.get(n.id).add(id);
+ }
+ return nodes.map(n=>({...n,connections:[...links.get(n.id)]}));
+}
+function validateBackup(raw){
+ if(!raw||!Number.isInteger(raw.schemaVersion)||raw.schemaVersion>SCHEMA_VERSION||raw.schemaVersion<1)throw Error('Versione non supportata');
+ for(const k of ['nodes','characters','dynasties','timelineEvents','voxDispatches','battles']){
+   if(!Array.isArray(raw[k])||raw[k].some(x=>!x||typeof x.id!=='string'||!x.id)||new Set(raw[k].map(x=>x.id)).size!==raw[k].length)throw Error('Dati non validi: '+k);
+ }
+ if(!raw.nodes.length||raw.nodes.some(n=>!Number.isFinite(n.x)||!Number.isFinite(n.y)||!Array.isArray(n.subUnits)||!Array.isArray(n.connections)))throw Error('Mappa non valida');
+ const dyn=new Set(raw.dynasties.map(d=>d.id));
+ if(raw.nodes.some(n=>n.subUnits.some(s=>s.controllerId!=='neutral'&&!dyn.has(s.controllerId)))||raw.characters.some(c=>c.dynastyId&&!dyn.has(c.dynastyId)))throw Error('Dinastia inesistente');
+}
+export {parseStructuredPromptOutput,autoDetectSubfactionCategory,suggestEmblemId,getContactNodesForBattle,generateFreeCoordinates,normalizeRoutes,validateBackup,CLEAN_CAMPAIGN_DATA,DEMO_INITIAL_DATA};
+
+function mapLabel(name,zoom){
+  if(zoom>=1.7)return name;
+  const short={'Hulk "Ferrum Maledictum"':'Ferrum','Saxum Iuramenti':'Saxum','Stazione di Quarantena IV':'Quarantena IV','Cordone Gholem-Ships':'Gholem','Margine di Numinal':'Numinal'};
+  return short[name] || (name.length>14?name.slice(0,11)+'…':name);
 }
