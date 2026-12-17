@@ -67,6 +67,20 @@ async function sbRestUpsert(table, rows) {
   if (!res.ok) throw new Error(`Supabase UPSERT ${table} failed (${res.status})`);
 }
 
+async function sbRestDeleteNotIn(table, column, keepIds = []) {
+  // Se la lista è vuota, cancella tutte le righe della tabella (es. al reset su campagna pulita)
+  const filter = keepIds.length
+    ? `${encodeURIComponent(column)}=not.in.(${keepIds.map((id) => `"${String(id).replace(/"/g, '')}"`).join(',')})`
+    : `${encodeURIComponent(column)}=not.is.null`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${filter}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders({ Prefer: 'return=minimal' })
+  });
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Supabase DELETE ${table} failed (${res.status})`);
+  }
+}
+
 async function getCurrentUserProfile() {
   if (!isSupabaseConfigured) return null;
   const auth = getStoredAuth();
@@ -315,19 +329,9 @@ async function loadCampaignFromSupabase() {
       author: t.author || 'Archivista'
     })),
     voxDispatches: (voxDispatches || []).map((v) => ({
-      id: v.id,
-      date: v.date,
-      senderName: v.sender_name,
-      dynastyId: v.dynasty_id,
-      channel: v.channel,
-      title: v.title,
-      body: v.body
-    }))
-  };
-}
-
-async function syncCampaignToSupabase(data) {
+async function syncCampaignToSupabase(data, options = {}) {
   if (!isSupabaseConfigured || !data) return;
+  const { purgeMissing = false } = options;
 
   await sbRestUpsert('campaign_meta', [
     {
@@ -337,6 +341,16 @@ async function syncCampaignToSupabase(data) {
       updated_at: new Date().toISOString()
     }
   ]);
+
+  // Ordine di pulizia rispettando le foreign key (characters -> dynasties, battles -> map_nodes)
+  if (purgeMissing) {
+    await sbRestDeleteNotIn('battles', 'id', (data.battles || []).map((b) => b.id));
+    await sbRestDeleteNotIn('characters', 'id', (data.characters || []).map((c) => c.id));
+    await sbRestDeleteNotIn('dynasties', 'id', (data.dynasties || []).map((d) => d.id));
+    await sbRestDeleteNotIn('map_nodes', 'id', (data.nodes || []).map((n) => n.id));
+    await sbRestDeleteNotIn('timeline_events', 'id', (data.timelineEvents || []).map((t) => t.id));
+    await sbRestDeleteNotIn('vox_dispatches', 'id', (data.voxDispatches || []).map((v) => v.id));
+  }
 
   if (data.nodes?.length) {
     await sbRestUpsert(
@@ -1405,9 +1419,21 @@ export default function App() {
   };
 
   const handleSeedCleanMap = async () => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(CLEAN_CAMPAIGN_DATA));
+    } catch {
+      // Ignora errori storage locale
+    }
     setData(CLEAN_CAMPAIGN_DATA);
     if (isSupabaseConfigured && isLoggedIn) {
-      await syncCampaignToSupabase(CLEAN_CAMPAIGN_DATA);
+      try {
+        await syncCampaignToSupabase(CLEAN_CAMPAIGN_DATA, { purgeMissing: true });
+      } catch (err) {
+        console.error('Errore reset Supabase:', err);
+        showToast('Mappa reimpostata in locale; verifica i permessi DELETE su Supabase.', 'error');
+        setShowResetModal(false);
+        return;
+      }
     }
     setShowResetModal(false);
     showToast('Mappa base della Coronid Prohibition Zone inizializzata.', 'info');
@@ -2023,24 +2049,33 @@ function StarMapSection({
     const nextTier = (data.mapTier || 1) + 1;
     const { x, y } = generateFreeCoordinates(data.nodes, nextTier);
     const connections = findNearestNodeIds(x, y, data.nodes, 2);
-    const hulkCategories = [
-      'space_hulk_colossal',
-      'space_hulk_major',
-      'space_hulk_minor',
+
+    // Rotazione bilanciata tra tipologie di nodi (Hulk inclusi ma mai dominanti)
+    const balancedCategories = [
       'forge_world',
-      'fortress_asteroid'
+      'fortress_asteroid',
+      'space_hulk_major',
+      'imperial_world',
+      'quarantine_station',
+      'space_hulk_minor',
+      'astropathic_relay',
+      'warp_anomaly',
+      'planetoid',
+      'space_hulk_colossal'
     ];
-    const pickedCategory = hulkCategories[(nextTier - 2) % hulkCategories.length];
-    const catObj = NODE_CATEGORIES.find((c) => c.id === pickedCategory) || NODE_CATEGORIES[5];
+    const pickedCategory = balancedCategories[(nextTier - 2) % balancedCategories.length];
+    const catObj = NODE_CATEGORIES.find((c) => c.id === pickedCategory) || NODE_CATEGORIES[0];
     const lorePick = generateLoreNodeCandidate(pickedCategory, data.nodes);
 
     const aiNodeJson = await callArchivistAI(
       'expand_map_node',
-      `Genera un nodo cartografico inedito per la campagna "Horus Heresy: Rogue Wars" nella Coronid Prohibition Zone / Coronid Deeps (stile Lexicanum e Horus Heresy Black Books). Restituisci SOLO JSON valido:
+      `Genera un nodo cartografico inedito per la campagna "Horus Heresy: Rogue Wars" nella Coronid Prohibition Zone / Coronid Deeps (stile Lexicanum e Horus Heresy Black Books).
+La tipologia richiesta è "${catObj.label}". Rispetta questa natura (es. se non è uno Space Hulk, genera un mondo, stazione, asteroide-fortezza, faro o anomalia; se è uno Space Hulk, genera un agglomerato navale fuso dal Warp).
+Restituisci SOLO JSON valido:
 {
-  "name": "Nome evocativo del mondo/stazione/space hulk (es. Hulk 'Ferrum Obscurum' o Bastione di Orhlacc)",
+  "name": "Nome evocativo del mondo/stazione/space hulk",
   "zone": "Sottosettore della Coronid Prohibition Zone",
-  "description": "Descrizione storiografica in 2-3 righe in italiano",
+  "description": "Descrizione storiografica in 2-3 righe in italiano senza riferimenti a regole o dadi",
   "subUnits": ["Sub-unità 1", "Sub-unità 2"]
 }`,
       { category: catObj.label, existingNodes: data.nodes.map((n) => n.name) }
@@ -2068,6 +2103,12 @@ function StarMapSection({
       } catch {
         // Mantiene lorePick
       }
+    }
+
+    // Evita nomi duplicati accidentali anche se l'IA ripete un nome già presente
+    const existingLower = new Set((data.nodes || []).map((n) => String(n.name || '').trim().toLowerCase()));
+    if (existingLower.has(aiName.trim().toLowerCase())) {
+      aiName = `${lorePick.name} (${nextTier})`;
     }
 
     const newId = `exp-node-${nextTier}-${Date.now()}`;
@@ -4063,7 +4104,9 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
 
   const parseLoreHeuristic = (rawText) => {
     const text = String(rawText || '');
-    const dynMatch = text.match(/\b((?:Casa|Casata|Dinastia|Flotta\s+Corsara|Consorzio|Corporazione)\s+[A-Z][A-Za-zÀ-ÿ0-9'’-]+(?:\s+[A-Z][A-Za-zÀ-ÿ0-9'’-]+){0,2})/);
+    const dynMatch = text.match(
+      /\b((?:Casa|Casata|Dinastia|Flotta\s+Corsara|Consorzio|Corporazione)\s+[A-Z][A-Za-zÀ-ÿ0-9'’-]+(?:\s+[A-Z][A-Za-zÀ-ÿ0-9'’-]+){0,2})/
+    );
     const foundName = dynMatch ? dynMatch[1].trim() : '';
 
     const primusMatch = text.match(
@@ -4122,7 +4165,7 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
 
     const foundChars = [];
     const titleRoleRegex =
-      /\b(?:Pretore|Legate(?:\s+Marshal)?|Magos|Centurione|Capit[ao]no|Lord\s+Scion|Siniscalco|Navigatore|Ammiraglio)\s+([A-Z][A-Za-zÀ-ÿ’'-]+(?:\s+[A-Z][A-Za-zÀ-ÿ’'-]+){0,2})/g;
+      /\b(?:Pretore|Legate(?:\s+Marshal)?|Magos|Centurione|Capit[ao]no|Lord\s+Scion|Siniscalco|Navigatore|Ammiraglio)\s+([A-Z][A-Za-zÀ-ÿ’'-]+(?:\s+(?:von|de|di|del|della|van)?\s*[A-Z][A-Za-zÀ-ÿ’'-]+){0,2})/g;
     let m;
     const seenChars = new Set();
     while ((m = titleRoleRegex.exec(text)) !== null) {
@@ -4178,7 +4221,9 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
       };
     }
 
-    const romanMatches = [...clean.matchAll(/(?:^|\n)\s*([IVX]+\.\s+[^\n]+)\n+([\s\S]*?)(?=(?:\n\s*[IVX]+\.\s+[^\n]+)|$)/g)];
+    const romanMatches = [
+      ...clean.matchAll(/(?:^|\n)\s*([IVX]+\.\s+[^\n]+)\n+([\s\S]*?)(?=(?:\n\s*[IVX]+\.\s+[^\n]+)|$)/g)
+    ];
     if (romanMatches.length > 0) {
       const firstRomanIdx = clean.search(/(?:^|\n)\s*[IVX]+\.\s+/);
       const intro = firstRomanIdx > 0 ? clean.slice(0, firstRomanIdx).trim() : '';
@@ -4254,7 +4299,7 @@ function DynastyWizardModal({ data, onClose, onCreate }) {
   "motto": "Motto",
   "startingLocation": "Luogo/pianeta/asteroide/stazione principale citato",
   "subfactions": [{ "name": "Nome reparto/legione/coorte", "category": "Categoria HH" }],
-  "entities": [{ "kind": "character" | "unit", "name": "Nome", "role": "Ruolo/Titolo", "status": "Attivo", "bio": "Breve bio" }],
+  "entities": [{ "kind": "character" | "unit", "name": "Nome", "role": "Ruolo/Titolo", "status": "Attivo", "bio": "Breve bio in stile Lexicanum" }],
   "overview": "Paragrafo introduttivo enciclopedico in stile Lexicanum / Horus Heresy Black Books",
   "sections": [
     { "title": "I. ...", "content": "Testo in paragrafi separati da \\n\\n" },
