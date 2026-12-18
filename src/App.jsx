@@ -1361,7 +1361,7 @@ export default function App() {
   }, [snapshots]);
 
   const [activeTab, setActiveTab] = useState('map');
-  useEffect(()=>{if((!isLoggedIn&&activeTab==='strategy')||(role!=='admin'&&activeTab==='command'))setActiveTab('map')},[role,isLoggedIn,activeTab]);
+  useEffect(()=>{if(state!=='Caricamento'&&((!isLoggedIn&&['strategy','engagements'].includes(activeTab))||(role!=='admin'&&activeTab==='command')))setActiveTab('map')},[role,isLoggedIn,activeTab,state]);
   const [selectedNodeId, setSelectedNodeId] = useState(() => data.nodes[0]?.id || '');
   const [selectedDynastyId, setSelectedDynastyId] = useState(() => data.dynasties[0]?.id || '');
   const [selectedBattleId, setSelectedBattleId] = useState(() => data.battles[0]?.id || '');
@@ -1479,7 +1479,7 @@ export default function App() {
     { id: 'characters', label: 'OdB', fullLabel: 'Personaggi & Unità', icon: Users },
     { id: 'timeline', label: 'Cronologia', fullLabel: 'Cronologia', icon: Clock },
     { id: 'vox', label: 'Vox', fullLabel: 'Dispacci Vox', icon: Radio },
-    ...(isLoggedIn?[{id:'strategy',label:'Strategia',fullLabel:'Strategia',icon:Shield}]:[]),
+    ...(isLoggedIn?[{id:'strategy',label:'Strategia',fullLabel:'Strategia',icon:Shield},{id:'engagements',label:'Ingaggi',fullLabel:'Ingaggi',icon:Swords}]:[]),
     ...(role==='admin'?[{id:'command',label:'Plancia GM',fullLabel:'Plancia GM',icon:Compass}]:[])
   ];
 
@@ -1584,8 +1584,9 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
-        {activeTab==='command'&&role==='admin'&&<CommandBoard key={session.userId} data={data}/>}
-        {activeTab==='strategy'&&isLoggedIn&&<Strategy key={session.userId||role} data={data} session={session} go={nodeId=>{setSelectedNodeId(nodeId);setActiveTab('map')}}/>}
+        {activeTab==='engagements'&&isLoggedIn&&<Engagements key={session.userId} data={data} session={session} done={async id=>{await load();setSelectedBattleId(id);setActiveTab('battles')}}/>}
+        {activeTab==='command'&&role==='admin'&&<CommandBoard reload={load} key={session.userId} data={data}/>}
+        {activeTab==='strategy'&&isLoggedIn&&<Strategy reload={load} key={session.userId||role} data={data} session={session} go={nodeId=>{setSelectedNodeId(nodeId);setActiveTab('map')}}/>}
         {activeTab === 'map' && (
           <StarMapSection
             data={data}
@@ -1773,15 +1774,11 @@ export default function App() {
         <BattleWizardModal session={session}
           data={data}
           onClose={() => setShowBattleWizard(false)}
-          onCreate={(newBattle, statusUpdates, conquestUpdate) => {
+          onCreate={(newBattle, statusUpdates) => {
             setData((prev) => ({
               ...prev,
               battles: [newBattle, ...prev.battles],
               characters: prev.characters.map((c) => (statusUpdates[c.id] ? { ...c, status: statusUpdates[c.id] } : c)),
-              nodes: prev.nodes.map((n) => {
-                if (!conquestUpdate || n.id !== conquestUpdate.nodeId) return n;
-                return { ...n, subUnits: n.subUnits.map((su) => (su.id === conquestUpdate.subUnitId ? { ...su, controllerId: conquestUpdate.winnerDynastyId } : su)) };
-              })
             }));
             setSelectedBattleId(newBattle.id);
             setActiveTab('battles');
@@ -1876,26 +1873,181 @@ function contactReport(nodes,fleets,houses){
   }
   return result;
 }
+const field160='block my-1 w-full min-w-0 rounded border border-[#c5a059]/40 bg-[#0c1118] text-[#eee5d3] p-2 text-sm';
+const card160='min-w-0 space-y-3 rounded-lg border border-[#c5a059]/35 bg-[#151920] p-4 text-sm text-[#e2ded1] break-words';
+const btn160='rounded border border-[#c5a059]/60 px-3 py-2 text-[#efd49a] hover:bg-[#c5a059]/15 disabled:opacity-40';
+const gold160='rounded bg-[#d2ac61] text-[#10131a] font-semibold px-4 py-2 disabled:opacity-40';
+const heading160='font-imperial text-xl text-[#efd49a]';
+function isNPC(s){return ['neutral-garrison','cordon-gholem'].includes(s.controllerId)||(s.controllerId==='neutral'&&s.npc===true)}
+const maps160=[
+ ['Search and Destroy','M0 0H36V24H0Z','Quadranti opposti · esclusione centrale Ø 18″'],
+ ['Hammer and Anvil','M0 0H24V48H0Z','24″ da ciascun bordo corto'],
+ ['Dawn of War','M0 0H72V12H0Z','12″ da ciascun bordo lungo'],
+ ['Flanking Strike','M0 0H72V24Z','Dal vertice alla metà del bordo corto opposto'],
+ ['Determined Push','M12 0H60V15H12Z','Profondità 15″ · margini laterali 12″'],
+ ['Tip of the Spear','M0 0H12L27 24L12 48H0Z','Base 12″ · punte distanti 18″']
+];
+const objectives160=['Valori dei quattro segnalini · 2 / 2 / 1 / 1','Quattro casse da 2 PV. Verifica la dispersione di 3″.','Quattro casse. Tieni separato il valore scoperto da ciascun giocatore.',
+ ...Array(3).fill('Distruggi unità nemiche. Dividi il costo per 100 e arrotonda al più vicino, minimo 1 PV. Verifica le eccezioni della scheda.'),
+ 'Settori esterni da 3 PV · centro da 5 PV','Quattro settori da 4 PV · 5 con instabilità','Fasce da 10″ / 10″ / 8″ / 10″ / 10″ · PV 3 / 4 / 6 / 4 / 3'];
+const secondary160=[[3,3,3,3],[2,4,2,4],[3,2,3,4],[3,4,2,3],[5,3,2,3],[2,2,4,4],[3,3,3,3],[3,2,3,4],[3,3,4,2]];
+function plan160(index,points=1000){
+ return {index,points,mission:BRIEFINGS[index]?.[0]||'',deployment:BRIEFINGS[index]?.[3]||(index===12?'':'Da missione'),variant:index<3||(index>=6&&index<9)?'Escalation':'',instructions:''}
+}
+function valid160(p){return /^[1-9][0-9]{0,5}$/.test(p.points)&&!!String(p.mission).trim()&&String(p.mission).trim().toLowerCase()!=='altra'}
+function Brief160({plan:p,set,locked=false}){
+ const i=+p.index, zm=i>=9&&i<12, other=i===12, spec=BRIEFINGS[i],map=maps160.find(m=>m[0]===p.deployment);
+ const change=(k,v)=>set({...p,[k]:v});
+ const link=zm?'https://assets.warhammer-community.com/eng_06-11_additionalrules_thehorusheresy_zone-mortalis-05ydhlu5wp-vllnduuxzc.pdf':'https://assets.warhammer-community.com/eng_11-11_thh_core_mission_pack_imperium_at_war-dfw9x8jvtg-no8wbubufo.pdf';
+ return <fieldset disabled={locked} className="grid gap-4 md:grid-cols-2 min-w-0">
+ <div className="space-y-2 min-w-0">
+ <label className="block">Missione<select aria-label="Missione" className={field160} value={i} onChange={e=>set({...plan160(+e.target.value,p.points),instructions:p.instructions||''})}>
+ {BRIEFINGS.map(([t],j)=><option value={j} key={t}>{j>=9?'ZM · ':''}{t}</option>)}<option value="12">Altra</option></select></label>
+ {other&&<label className="block">Specifica missione e fonte<input className={field160} placeholder="Titolo · Journal · pagina" maxLength={220} value={p.mission} onChange={e=>change('mission',e.target.value)}/></label>}
+ <label className="block">Punti per parte<input className={field160} inputMode="numeric" maxLength={6} value={p.points} onChange={e=>change('points',e.target.value.replace(/\D/g,''))}/></label>
+ {!locked&&<div className="flex flex-wrap gap-1">{[1000,1500,2000,2500,3000].map(v=><button type="button" className={+p.points===v?gold160:btn160} key={v} onClick={()=>change('points',v)}>{v}</button>)}</div>}
+ <p className="text-xs text-[#b8c5d2]">Crescita libera. Concordate la forza prima di ogni partita.{!other&&+p.points!==(zm?1500:3000)?' Formato di campagna. Concordate anche tavolo, distanze e liste.':''}</p>
+ {!zm&&<label className="block">Schieramento{other?<input className={field160} value={p.deployment} onChange={e=>change('deployment',e.target.value)}/>:<select aria-label="Schieramento" className={field160} value={p.deployment} onChange={e=>change('deployment',e.target.value)}>{maps160.map(([t])=><option key={t}>{t}</option>)}</select>}</label>}
+ {!!p.variant&&<label className="block">Punteggio<select className={field160} value={p.variant} onChange={e=>change('variant',e.target.value)}><option>Escalation</option><option>Hammerblow</option></select></label>}
+ <label className="block">Obiettivi, tavolo e accordi<textarea className={field160} maxLength={1500} rows={3} value={p.instructions||''} onChange={e=>change('instructions',e.target.value)}/></label>
+ </div>
+ <div className="space-y-2 bg-[#0c1118] rounded p-3 min-w-0">
+ <div className="font-mono-imp text-xs text-[#8ed3c6]">{other?'JOURNAL / SCENARIO LIBERO':zm?'ZONE MORTALIS':'IMPERIUM AT WAR'} · {p.points} pt</div>
+ <h4 className={heading160}>{p.mission||'Altra missione'}</h4>
+ {other?<p className="whitespace-pre-wrap">{p.instructions||'Annota le condizioni di vittoria e le regole del supplemento.'}</p>:<>
+ <p>{spec?.[2]} {objectives160[i]}</p>
+ {p.variant&&<p>{p.variant==='Escalation'?'Dal secondo turno, nella propria sottofase di vittoria.':'Conteggio a fine battaglia, previo accordo.'}</p>}
+ <p className="text-xs text-[#e2c382]">{zm?'Slay the Warlord 2 · First Strike 2 · Last Man Standing 1':secondary160[i]?.map((v,j)=>['Slay the Warlord','Giant Killer','Breakthrough','First Strike'][j]+' '+v).join(' · ')}</p>
+ {map&&!zm&&<figure className="max-w-sm mx-auto"><svg role="img" aria-label={map[0]} viewBox="0 0 72 48" className="w-full border border-slate-500 bg-[#101824]">
+ <path d={map[1]} fill="#286561"/><path d={map[1]} transform="rotate(180 36 24)" fill="#874034"/>
+ {map===maps160[0]&&<circle cx="36" cy="24" r="9" fill="#101824" stroke="#dac38c" strokeWidth=".2"/>}
+ {Array.from({length:5},(_,k)=><path key={k} d={'M'+12*(k+1)+' 0v48 M0 '+12*(k+1)+'h72'} stroke="#ffffff" opacity=".32" strokeWidth=".17" strokeDasharray=".6 .6"/>)}
+ <g fill="#fff" fontSize="4" textAnchor="middle">{[[map===maps160[3]?55:map===maps160[4]?36:10,7],[map===maps160[3]?17:map===maps160[4]?36:62,43]].map(([x,y],j)=><text key={j} x={x} y={y}>{j?'B':'A'}</text>)}</g></svg>
+ <figcaption className="text-xs mt-1">{map[2]} · griglia 12″ · lati indicativi</figcaption></figure>}
+ <p className="text-xs">Standard · {zm?'1.500 pt · 48″ × 48″ · 5 turni':'3.000 pt · 72″ × 48″ · 5 turni, sesto con 4+'}</p>
+ <a className="block underline text-[#8ed3c6]" target="_blank" rel="noreferrer" href={link+'#page='+spec?.[1]}>{zm?'Apri mappa e obiettivi':'Apri missione e obiettivi'} · p. {spec?.[1]} ↗</a>
+ </>}
+ </div></fieldset>
+}
+function verdict160(s){
+ if(!s.every(x=>/^\d{1,5}$/.test(x)))return null;
+ const a=+s[0]+ +s[1],b=+s[2]+ +s[3],side=a>b?'a':'b',close=Math.abs(a-b)<=5;
+ return {code:a===b?'draw':(close?'marginal_':'decisive_')+side,text:'A '+a+' · B '+b+' — '+(a===b?'Pareggio':'Vittoria '+(close?'marginale':'decisiva')+' '+side.toUpperCase())};
+}
+function Score160({s,set}){
+ return <div><div className="grid gap-2 grid-cols-2 sm:grid-cols-4">{['A · Primari','A · Secondari','B · Primari','B · Secondari'].map((l,i)=><label key={l}>{l}<input className={field160} inputMode="numeric" maxLength={5} value={s[i]} placeholder="PV" onChange={e=>set(s.map((x,j)=>j===i?e.target.value.replace(/\D/g,''):x))}/></label>)}</div>
+ <p className="text-[#efd49a]" role="status">{verdict160(s)?.text||'Inserisci anche gli zeri. Scarto 1–5 marginale, da 6 decisiva.'}</p></div>
+}
+const types160={interception:'A · Intercettazione',invasion:'B · Invasione',boarding:'C · Abbordaggio'};
+function Encounter160({c,node,send,name}){
+ const targets=c.fa?(node?.subUnits||[]).filter(s=>s.controllerId===c.b):[];
+ const [kind,pick]=useState('interception'),[sector,choose]=useState('');
+ const recommend=(k,s)=>suggestBrief(node,targets.find(t=>t.id===s),k==='boarding'?'boarding':'auto');
+ const [plan,set]=useState(()=>plan160(recommend(kind,sector)));
+ function change(k,s){pick(k);choose(s);set({...plan160(recommend(k,s),plan.points),instructions:plan.instructions})}
+ return <details className={card160}>
+ <summary className="cursor-pointer text-[#efd49a]">{node?.name} · {c.fa&&c.fb?'Flotte in contatto':'Flotta e presidio'} · A {name(c.a)} → B {name(c.b)}</summary>
+ <div className="grid gap-3 md:grid-cols-2"><label>Operazione<select className={field160} value={kind} onChange={e=>change(e.target.value,e.target.value==='invasion'?targets[0]?.id:'')}>{Object.entries(types160).map(([v,t])=><option key={v} disabled={v==='invasion'&&!targets.length} value={v}>{t}</option>)}</select></label>
+ {kind!=='interception'&&<label>Settore in palio<select className={field160} value={sector} onChange={e=>change(kind,e.target.value)}>{kind==='boarding'&&<option value="">Nessuno</option>}{targets.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}</div>
+ <p>{sector?'Solo la vittoria di A convalidata dal GM trasferisce il settore.':'Nessun trasferimento territoriale.'} Missione consigliata · {BRIEFINGS[recommend(kind,sector)][0]}</p>
+ <Brief160 plan={plan} set={set}/>
+ <button className={gold160} disabled={!valid160(plan)||(!sector&&kind==='invasion')} onClick={()=>send('open',{a:c.a,b:c.b,site:c.site,kind,sector,plan})}>Apri ingaggio</button></details>
+}
+function Case160({e,data,node,gm,name,send}){
+ const locked=e.phase==='review', old=e.report||{};
+ const [plan,set]=useState(e.plan),[s,score]=useState(old.scores||['','','','']);
+ const [notes,write]=useState(old.notes||''),[story,edit]=useState(old.story||''),[title,titleSet]=useState(old.title||''),[date,dateSet]=useState(old.date||'014.M31');
+ const [reason,why]=useState(''),[characters,mark]=useState(old.characters||[]),[thinking,think]=useState(false),[error,tell]=useState('');
+ useEffect(()=>set(e.plan),[e.version]);
+ const dirty=JSON.stringify(e.plan)!==JSON.stringify(plan), ref={id:e.id,version:e.version};
+ const target=node?.subUnits?.find(x=>x.id===e.sector)?.name||e.sector;
+ const result=verdict160(s);
+ async function narrate(){
+  if(story&& !window.confirm('Sostituire la bozza della cronaca?'))return;
+  think(true);tell('');
+  const r=await callArchivistAI('timeline_event','Scrivi una cronaca militare in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:name(e.a),B:name(e.b),esito:result?.text,missione:plan.mission,appunti:notes});
+  if(r.isLiveAI)edit(r.text);else tell('Archivista non disponibile. Gli appunti sono intatti e puoi scrivere la cronaca a mano.');
+  think(false);
+ }
+ return <article className={card160}>
+ <div className="text-xs text-[#8ed3c6] font-mono-imp">{locked?'IN ATTESA DEL GM':'DA GIOCARE / INSERIRE RISULTATO'} · {types160[e.kind]}</div>
+ <h3 className={heading160}>{node?.name||e.site} · {target||'Nessun settore in palio'}</h3>
+ <p>A · {name(e.a)}<br/>B · {name(e.b)}</p>
+ {e.reason&&<p className="text-amber-200">Rettifica richiesta dal GM · {e.reason}</p>}
+ <details open={!locked} className="space-y-3"><summary className="cursor-pointer text-[#efd49a]">{plan.mission} · {plan.points} pt · Piano di battaglia</summary>
+ <Brief160 plan={plan} set={set} locked={locked}/>
+ {dirty&&<div className="flex flex-wrap gap-2"><button className={btn160} disabled={!valid160(plan)} onClick={()=>send('plan',{...ref,plan})}>Salva piano condiviso</button><button className={btn160} onClick={()=>set(e.plan)}>Ripristina piano</button></div>}</details>
+ <fieldset disabled={locked||thinking} className="space-y-3 min-w-0">
+ <Score160 s={s} set={score}/>
+ <div className="grid sm:grid-cols-2 gap-2"><label>Titolo facoltativo<input className={field160} maxLength={200} value={title} onChange={ev=>titleSet(ev.target.value)}/></label>
+ <label>Data imperiale<input className={field160} maxLength={60} value={date} onChange={ev=>dateSet(ev.target.value)}/></label></div>
+ <details><summary className="cursor-pointer">Personaggi e unità presenti ({characters.length})</summary>
+ <div className="max-h-44 overflow-auto">{data.characters.filter(c=>[e.a,e.b].includes(c.dynastyId)).map(c=><label className="block p-1" key={c.id}><input type="checkbox" checked={characters.includes(c.id)} onChange={ev=>mark(ev.target.checked?[...characters,c.id]:characters.filter(id=>id!==c.id))}/> {c.dynastyId===e.a?'A':'B'} · {c.name}</label>)}</div></details>
+ <label className="block">Appunti · testo o punti elenco<textarea rows={4} maxLength={6500} className={field160} value={notes} onChange={ev=>write(ev.target.value)}/></label>
+ {!locked&&<button className={btn160} disabled={!notes.trim()||!result} onClick={narrate}>{thinking?'Archivista al lavoro…':'Genera cronaca con IA'}</button>}
+ {error&&<p role="alert">{error}</p>}
+ <label className="block">Cronaca dello scontro<textarea rows={5} className={field160} maxLength={14000} value={story} onChange={ev=>edit(ev.target.value)}/></label>
+ {!locked&&<><p className="text-xs">Se la cronaca è vuota saranno pubblicati gli appunti. Salva il piano prima di inviare. Le bozze del rapporto restano locali fino all’invio.</p>
+ <button className={gold160} disabled={dirty||!result} onClick={()=>send('submit',{...ref,scores:s,notes,story,title,date,characters})}>Invia al GM</button></>}
+ </fieldset>
+ {gm&&<div className="space-y-2 border-t border-[#c5a059]/30 pt-3">
+ {locked&&<><p>{target&&result?.code.endsWith('_a')?'Trasferimento a '+name(e.a)+' · '+target:'Controllo territoriale invariato'}</p><button className={gold160} onClick={()=>{if(window.confirm('Convalidare e pubblicare il risultato?'))send('confirm',ref)}}>Convalida e pubblica</button></>}
+ <details><summary className="cursor-pointer">Gestione GM · rettifica o annullamento</summary>
+ <input className={field160} placeholder="Motivazione obbligatoria" maxLength={1000} value={reason} onChange={ev=>why(ev.target.value)}/>
+ {locked&&<button disabled={!reason.trim()} className={btn160} onClick={()=>send('return',{...ref,reason})}>Richiedi rettifica</button>}
+ <button disabled={!reason.trim()} className={btn160} onClick={()=>{if(window.confirm('Annullare definitivamente questo ingaggio?'))send('cancel',{...ref,reason})}}>Annulla ingaggio</button></details>
+ </div>}</article>
+}
+function Engagements({data,session,done}){
+ const [board,show]=useState(null),[busy,wait]=useState(false),[msg,tell]=useState(''),[plan,set]=useState(()=>plan160(0));
+ const gm=session.role==='admin', name=id=>data.dynasties.find(d=>d.id===id)?.name||id, node=id=>data.nodes.find(n=>n.id===id);
+ const seq=useRef(0);
+ async function send(cmd='read',p={}){
+  const n=++seq.current;wait(true);tell('');
+  try{
+   if(!supabase)throw Error('Per gli ingaggi condivisi serve Supabase.');
+   const {data:next,error}=await supabase.rpc('rw_engage',{cmd,p,rev:data.revision});
+   if(n!==seq.current)return;
+   if(error)throw error;
+   if(cmd==='confirm'){done('eng-'+p.id);return}
+   show(next);tell(({open:'Ingaggio aperto',submit:'Rapporto inviato al GM',plan:'Piano aggiornato',return:'Rettifica richiesta',cancel:'Ingaggio annullato'})[cmd]||'');
+  }catch(err){if(n===seq.current)tell(err.code==='PGRST202'?'Installa la migrazione SQL 1.6.0.':err.message||'Errore di rete')}
+  finally{if(n===seq.current)wait(false)}
+ }
+ useEffect(()=>{send();return ()=>{seq.current++}},[data.revision]);
+ const contacts=(board?.contacts||[]).filter(c=>!board.cases.some(e=>e.site===c.site&&[e.a,e.b].includes(c.a)&&[e.a,e.b].includes(c.b))).flatMap(c=>[c,{...c,a:c.b,b:c.a,fa:c.fb,fb:c.fa}].filter(r=>gm||session.dynastyId===r.a));
+ return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
+ <div className="flex flex-wrap items-center justify-between gap-2"><h2 className={heading160}>Ingaggi · Coronid</h2><button className={btn160} onClick={()=>send()}>Aggiorna ingaggi</button></div>
+ {(busy||msg)&&<p className="sticky top-1 z-10 p-2 text-[#efd49a] bg-[#191f29]" role="status">{busy?'Sincronizzazione…':msg}</p>}
+ {board?.cases.map(e=><Case160 key={e.id+(e.phase==='review'?e.version:JSON.stringify(e.report))} e={e} data={data} node={node(e.site)} gm={gm} name={name} send={send}/>)}
+ <h3 className={heading160}>Contatti disponibili</h3>
+ <p>Il contatto è automatico. A prende l’iniziativa. Per invadere occorre una flotta sul nodo e un settore di B come bersaglio. Solo il GM convalida i risultati.</p>
+ {board&&!contacts.length&&<p className="text-gray-400">Nessun nuovo contatto. Puoi preparare una partita qui sotto.</p>}
+ {contacts.map(c=><Encounter160 key={JSON.stringify([c.site,c.a,c.b,c.fa,c.fb])} c={c} node={node(c.site)} name={name} send={send}/>)}
+ <details className={card160}><summary className="cursor-pointer text-[#efd49a]">Tavolo di prova · missioni e schieramenti</summary><p>Simulazione privata, senza salvataggio.</p><Brief160 plan={plan} set={set}/></details>
+ </fieldset>
+}
+
 function BriefingDesk({data,fleets}){
   const [nodeId,locate]=useState('');
   const [sectorId,aim]=useState('');
   const [goal,plan]=useState('auto');
-  const [override,change]=useState('');
-  const [variant,setVariant]=useState('Escalation');
+  const [preview,change]=useState(null);
+
   const [scores,score]=useState(['','','','']);
   const node=data.nodes.find(n=>n.id===nodeId)||data.nodes.find(n=>n.id===fleets[0]?.location)||data.nodes[0];
   const sector=node?.subUnits?.find(s=>s.id===sectorId);
   const contacts=contactReport(data.nodes,fleets,data.dynasties);
   const name=k=>data.dynasties.find(h=>h.id===k)?.name||k;
-  const reset=()=>{change('');setVariant('Escalation');score(['','','',''])};
+  const reset=()=>{change(null);score(['','','',''])};
   const move=id=>{locate(id);aim('');plan('auto');reset()};
   const recommended=suggestBrief(node,sector,goal);
-  const i=override===''?recommended:Number(override);
-  const [title,page,summary,deployment]=BRIEFINGS[i];
-  const zm=i>=9, flexible=i<3||(i>=6&&!zm);
+  const sim=preview||plan160(recommended);
+
+
   const field='w-full min-w-0 bg-[#0c1119] rounded border border-[#c5a059]/30 p-2 text-[#ede2ca] text-sm';
-  const valid=scores.every(v=>/^\d{1,5}$/.test(v));
-  const a=+scores[0]+ +scores[1],b=+scores[2]+ +scores[3];
+  
+  
   return <details className="rounded-lg border border-[#c5a059]/40 bg-[#151a22] p-4 space-y-3">
     <summary className="cursor-pointer text-[#e6c987] font-imperial text-lg">Contatti e missioni · {contacts.length} {contacts.length===1?'contatto potenziale':'contatti potenziali'}</summary>
     <p className="text-xs text-[#b8c5d2]">Simulazione GM · Posizioni attuali, senza storico dei passaggi. Nessun ordine, risultato o territorio viene modificato.</p>
@@ -1914,30 +2066,34 @@ function BriefingDesk({data,fleets}){
         <label className="block">Intento operativo<select className={field} value={goal} onChange={e=>{plan(e.target.value);reset()}}>
           {[['auto','Suggerisci dal luogo'],['0','Prendere un deposito'],['1','Localizzare scorte'],['2','Recuperare carichi dispersi'],['3','Scontro ravvicinato'],['4','Colpire il comando'],['5','Logorare il nemico'],['6','Dominare il centro'],['7','Occupare rovine instabili'],['8','Aprire un corridoio logistico'],['boarding','Abbordaggio o interni confinati']].map(([v,t])=><option key={v} value={v}>{t}</option>)}
         </select></label>
-        <label className="block">Missione concordata<select className={field} value={override} onChange={e=>{reset();change(e.target.value)}}>
-          <option value="">Consigliata · {BRIEFINGS[recommended][0]}</option>
-          {BRIEFINGS.map(([t],j)=><option value={j} key={t}>{j>=9?'ZM · ':''}{t}</option>)}
-        </select></label>
+        <p>Missione consigliata · {BRIEFINGS[recommended][0]}</p>
       </div>
-      <article className="min-w-0 rounded border border-[#899994]/30 p-4 bg-[#0d141b] space-y-2">
-        <div className="text-xs text-[#98d6cf] font-mono-imp">{zm?'Zone Mortalis · PDF base':'Imperium at War'} · pag. {page}</div>
-        <h3 className="font-imperial text-xl text-[#efd49a]">{title}</h3>
-        <p>{summary}</p>
-        <p>{zm?'1.500 punti · 48″ × 48″ · 5 turni':'3.000 punti · 72″ × 48″ · 5 turni, sesto con 4+'}</p>
-        <p>{zm?'Schieramento della missione. Usa le regole del PDF Zone Mortalis.':'Schieramento suggerito · '+deployment}</p>
-        {flexible&&<select className={field} aria-label="Variante di punteggio" value={variant} onChange={e=>{setVariant(e.target.value);score(['','','',''])}}><option>Escalation</option><option value="Hammerblow">Hammerblow · previo accordo</option></select>}
-        <p className="text-xs text-[#b8c5d2]">Usa obiettivi, secondari e regole speciali della scheda indicata. Gli abbinamenti geografici sono proposte di campagna.</p>
-      </article>
     </div>
-    <div className="grid gap-2 grid-cols-2 sm:grid-cols-4">
-      {['A · Primari','A · Secondari','B · Primari','B · Secondari'].map((l,k)=><label key={l}>{l}<input className={field} inputMode="numeric" maxLength={5} value={scores[k]} placeholder="PV" onChange={e=>{const v=e.target.value;if(/^\d*$/.test(v))score(scores.map((s,j)=>j===k?v:s))}}/></label>)}
-    </div>
-    <p role="status" className="text-[#efd49a]">{valid?'A '+a+' · B '+b+' — '+(a===b?'Pareggio':a>b?'Vittoria A':'Vittoria B'):'Inserisci tutti i PV, compresi gli zeri.'}</p>
+    <Brief160 plan={sim} set={change}/>
+    <Score160 s={scores} set={score}/>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     <p className="text-xs text-[#b8c5d2]">A è l’attaccante. {sector?'Solo '+sector.name+' sarebbe in palio, previa convalida.':'L’intercettazione lascia invariato il controllo territoriale.'}</p>
   </details>;
 }
 
-function CommandBoard({data}){
+function CommandBoard({data,reload}){
   const [board,show]=useState(null);
   const [busy,wait]=useState(false);
   const [message,tell]=useState('');
@@ -1972,6 +2128,7 @@ function CommandBoard({data}){
         const {error}=await supabase.rpc('rw_strategy',{cmd:op,d:f.house,dest:f.pending,ver:f.token,rev:data.revision,prior:null});
         if(error)throw error;
         decided=true;
+        if(op==='approve'&&data.nodes.find(n=>n.id===f.pending)?.subUnits?.some(isNPC)){reload();return}
       }
       const {data:next,error}=await supabase.rpc('rw_command_board',{
         op:f?'read':op,player_id:!f&&op!=='read'?playerId:null,
@@ -1991,7 +2148,7 @@ function CommandBoard({data}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.5.1</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.6.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -2070,7 +2227,7 @@ function CommandBoard({data}){
   </section>;
 }
 
-function Strategy({data,session,go}){
+function Strategy({data,session,go,reload}){
   const gm=session.role==='admin';
   const [picked,pick]=useState(session.dynastyId||'');
   const [dest,choose]=useState('');
@@ -2100,6 +2257,7 @@ function Strategy({data,session,go}){
       if(seq!==request.current)return;
       if(error)throw error;
       setResult(old=>({...reply,more:reply.events.length>50,events:[...(prior?old.events:[]),...reply.events.slice(0,50)]}));
+      if(['move','base','approve'].includes(cmd)&&nodes.find(n=>n.id===(target||fleet?.pending))?.subUnits?.some(isNPC)){reload();return}
       if(cmd!=='read'){choose('');report(reply.events[0]?.kind||'Ordine registrato')}
     }catch(err){
       if(seq===request.current){
@@ -2170,7 +2328,7 @@ function Strategy({data,session,go}){
               </select>
               {dest&&<button disabled={busy} className={action} onClick={()=>send(mode,dest)}>{mode==='base'?'Assegna base':direct?'Muovi flotta':'Richiedi salto Warp'}</button>}
             </>}
-            <p className="text-xs text-[#b8bec9]">Una rotta diretta per ordine. Il salto Warp richiede l’approvazione del GM. Il movimento lascia invariati i presidi e le regole di battaglia.</p>
+            <p className="text-xs text-[#b8bec9]">Una rotta diretta per ordine. Il salto Warp richiede l’approvazione del GM. L’arrivo conquista i presidi NPC. Controlla i contatti in Ingaggi.</p>
           </>}
         </div>
       </div>
@@ -2190,7 +2348,7 @@ function Strategy({data,session,go}){
         </div>
       </article>)}
       {result?.more&&<button className={field} disabled={busy} onClick={()=>send('read',null,result.events.at(-1).seq)}>Carica voci precedenti</button>}
-      <p className="text-xs text-[#aeb6c4]">Lo storico parte dall’attivazione del registro. Posizioni e ordini sono conservati su Supabase separatamente dal backup JSON.</p>
+      <p className="text-xs text-[#aeb6c4]">Lo storico parte dall’attivazione del registro. Posizioni, ingaggi e ordini sono conservati su Supabase separatamente dal backup JSON.</p>
     </div>
   </section>;
 }
@@ -2418,7 +2576,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
     if (role !== 'admin' || !selectedNode) return;
     setData((prev) => ({
       ...prev,
-      nodes: prev.nodes.map((n) => (n.id === selectedNode.id ? { ...n, subUnits: n.subUnits.map((su) => (su.id === subUnitId ? { ...su, controllerId: newControllerId } : su)) } : n))
+      nodes: prev.nodes.map((n) => (n.id === selectedNode.id ? { ...n, subUnits: n.subUnits.map((su) => (su.id === subUnitId ? { ...su, controllerId: newControllerId==='npc'?'neutral':newControllerId,npc:newControllerId==='npc' } : su)) } : n))
     }));
     showToast('Controllo sub-unità aggiornato.');
   };
@@ -2429,7 +2587,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.5.1 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.6.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -2491,6 +2649,14 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
             <p className="text-xs text-[#D1C9BA] leading-relaxed">{selectedNode.description}</p>
             <div className="space-y-2.5">
               <h4 className="font-imperial text-xs uppercase tracking-widest text-[#C5A059]">Sub-Unità Strategiche ({selectedNode.subUnits?.length || 0})</h4>
+              {role==='admin'&&selectedNode.subUnits?.length>0&&selectedNode.subUnits.every(u=>isNPC(u)||u.controllerId==='neutral')&&(
+                <div className="space-y-1 text-xs">
+                  <button className={btn160} onClick={()=>{
+                    const mark=!selectedNode.subUnits.every(isNPC);
+                    setData(prev=>({...prev,nodes:prev.nodes.map(n=>n.id===selectedNode.id?{...n,subUnits:n.subUnits.map(u=>isNPC(u)||u.controllerId==='neutral'?{...u,controllerId:'neutral',npc:mark}:u)}:n)}));
+                  }}>{selectedNode.subUnits.every(isNPC)?'Rendi neutrale il nodo':'Imposta intero nodo NPC'}</button>
+                  <p className="text-gray-400">La prossima flotta in arrivo conquisterà i soli settori NPC.</p>
+                </div>)}
               {(selectedNode.subUnits || []).map((su) => {
                 const dyn = data.dynasties.find((d) => d.id === su.controllerId);
                 return (
@@ -2498,12 +2664,12 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#E6E0D4]">{su.name}</span>
                       {role === 'admin' ? (
-                        <select value={su.controllerId || 'neutral'} onChange={(e) => handleChangeSubUnitController(su.id, e.target.value)} className="bg-[#181C24] border border-[#C5A059]/40 rounded px-2 py-1 text-[11px] text-[#E6C987]">
-                          <option value="neutral">Neutrale</option>
+                        <select value={isNPC(su)?'npc':su.controllerId || 'neutral'} onChange={(e) => handleChangeSubUnitController(su.id, e.target.value)} className="max-w-[52%] bg-[#181C24] border border-[#C5A059]/40 rounded px-2 py-1 text-[11px] text-[#E6C987]">
+                          <option value="neutral">Neutrale</option><option value="npc">NPC narrativo</option>
                           {data.dynasties.map((d) => (<option key={d.id} value={d.id}>{d.name}</option>))}
                         </select>
                       ) : (
-                        <span className="text-[10px] font-mono-imp px-2 py-0.5 rounded border" style={{ borderColor: dyn ? `${dyn.color}88` : '#4B5563', color: dyn ? dyn.color : '#9CA3AF' }}>{dyn ? dyn.name : 'Neutrale'}</span>
+                        <span className="text-[10px] font-mono-imp px-2 py-0.5 rounded border" style={{ borderColor: dyn ? `${dyn.color}88` : '#4B5563', color: dyn ? dyn.color : '#9CA3AF' }}>{dyn ? dyn.name : isNPC(su)?'NPC narrativo':'Neutrale'}</span>
                       )}
                     </div>
                     {su.note && <p className="text-[11px] text-[#9CA3AF]">{su.note}</p>}
@@ -2944,7 +3110,7 @@ function BattlesSection({ session,
       <div className="lg:col-span-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-imperial text-xs uppercase tracking-widest text-[#C5A059]">Archivio Battaglie ({filteredBattles.length}/{data.battles.length})</h2>
-          {isLoggedIn && (role==="admin"||session?.dynastyId) && (<button type="button" onClick={onOpenBattleWizard} className="px-3 py-1.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] text-xs font-semibold flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5" />Nuova Battaglia</button>)}
+          {isLoggedIn && role==="admin" && (<button type="button" onClick={onOpenBattleWizard} className="px-3 py-1.5 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] text-xs font-semibold flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5" />Archivio GM / Megabattle</button>)}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3014,7 +3180,7 @@ function BattlesSection({ session,
                   <input required value={editBattleForm.title} onChange={(e) => setEditBattleForm((p) => ({ ...p, title: e.target.value }))} className="sm:col-span-2 bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
                   <input value={editBattleForm.date} onChange={(e) => setEditBattleForm((p) => ({ ...p, date: e.target.value }))} className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 font-mono-imp text-[#E6E0D4]" />
                 </div>
-                <input readOnly={role!=="admin"} value={editBattleForm.outcome} onChange={(e) => setEditBattleForm((p) => ({ ...p, outcome: e.target.value }))} placeholder="Esito" className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
+                <input readOnly={role!=="admin"||!!battle.resolution?.scores} value={editBattleForm.outcome} onChange={(e) => setEditBattleForm((p) => ({ ...p, outcome: e.target.value }))} placeholder="Esito" className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
                 <input value={editBattleForm.quote} onChange={(e) => setEditBattleForm((p) => ({ ...p, quote: e.target.value }))} placeholder="Citazione" className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
                 <textarea rows={4} value={editBattleForm.summary} onChange={(e) => setEditBattleForm((p) => ({ ...p, summary: e.target.value }))} className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
                 <div className="flex gap-2">
@@ -4070,21 +4236,21 @@ function AddCharacterModal({ kind, dynasty, onClose, onAdd }) {
 }
 
 function BattleWizardModal({ session, data, onClose, onCreate }) {
-  const factionOptions = [
-    ...data.dynasties.map((d) => ({ id: d.id, name: d.name })),
-    { id: 'cordon-gholem', name: 'Forze Autonome del Cordone / Gholem-Ships' },
-    { id: 'neutral-garrison', name: 'Guarnigione Locale / Xenos' }
-  ];
+  const factionOptions=data.dynasties.map(({id,name})=>({id,name}));
+
+
+
+
   const realDynastyIds = useMemo(() => new Set(data.dynasties.map((d) => d.id)), [data.dynasties]);
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('014.M31');
-  const [commanderA, setCommanderA] = useState(session?.dynastyId || factionOptions[0]?.id || 'cordon-gholem');
+  const [commanderA, setCommanderA] = useState(session?.dynastyId || factionOptions[0]?.id || '');
   const [alliesA, setAlliesA] = useState([]);
-  const [commanderB, setCommanderB] = useState(factionOptions.find(f=>f.id!==commanderA)?.id || 'neutral-garrison');
+  const [commanderB, setCommanderB] = useState(factionOptions.find(f=>f.id!==commanderA)?.id || '');
   const [alliesB, setAlliesB] = useState([]);
-  const [outcomeKey, setOutcomeKey] = useState('decisive_a');
-  const [conquestBeneficiaryId, setConquestBeneficiaryId] = useState('');
+  const [scores,score]=useState(['','','','']);const outcomeKey=verdict160(scores)?.code;
+
   const [notes, setNotes] = useState('');
   const [customQuote, setCustomQuote] = useState('');
   const [selectedCharIds, setSelectedCharIds] = useState([]);
@@ -4093,7 +4259,7 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
   const [isGenerating, setIsGenerating] = useState(false);
 
   const sides=[commanderA,...alliesA,commanderB,...alliesB];
-  const duplicate=new Set(sides).size!==sides.length || (session?.role==='player'&&!sides.includes(session.dynastyId));
+  const duplicate=sides.some(x=>!x)||new Set(sides).size!==sides.length || (session?.role==='player'&&!sides.includes(session.dynastyId));
   const eligible=data.characters.filter(c=>sides.includes(c.dynastyId));
   const isMegabattle = alliesA.length > 0 || alliesB.length > 0;
   const availableNodes = useMemo(
@@ -4121,11 +4287,11 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
     return Array.from(new Set(sideIds)).filter((id) => realDynastyIds.has(id));
   }, [outcomeKey, commanderA, alliesA, commanderB, alliesB, realDynastyIds]);
 
-  useEffect(() => {
-    if (!winningDynastyCandidates.includes(conquestBeneficiaryId)) {
-      setConquestBeneficiaryId(winningDynastyCandidates[0] || '');
-    }
-  }, [winningDynastyCandidates, conquestBeneficiaryId]);
+
+
+
+
+
 
   const outcomeOptions = [
     { key: 'decisive_a', label: `Vittoria Decisiva — ${sideALabel}` },
@@ -4145,16 +4311,16 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (uploading || !title.trim() || !selectedNode || duplicate || !availableNodes.some(n=>n.id===nodeId)) return;
+    if (!outcomeKey || uploading || !title.trim() || !selectedNode || duplicate || !availableNodes.some(n=>n.id===nodeId)) return;
     setIsGenerating(true);
     const subUnit = selectedNode.subUnits?.find((su) => su.id === subUnitId);
     const outcomeLabel = outcomeOptions.find((o) => o.key === outcomeKey)?.label || outcomeOptions[0].label;
 
-    const resolvedWinnerId = conquestBeneficiaryId || winningDynastyCandidates[0] || '';
-    const conquestUpdate =
-      outcomeKey !== 'draw' && resolvedWinnerId && subUnit && subUnit.controllerId !== resolvedWinnerId
-        ? { nodeId: selectedNode.id, subUnitId: subUnit.id, winnerDynastyId: resolvedWinnerId }
-        : null;
+    const resolvedWinnerId=winningDynastyCandidates[0]||'';
+
+
+
+
 
     let finalQuote = customQuote.trim();
     if (!finalQuote) {
@@ -4177,7 +4343,7 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
       belligerentB: sideBLabel,
       outcome: outcomeLabel,
       characterIds: selectedCharIds.filter(id=>eligible.some(c=>c.id===id)),
-      mine:true, resolution:{sideA:[commanderA,...alliesA],sideB:[commanderB,...alliesB],outcomeKey,subUnitId,winner:resolvedWinnerId,previousController:subUnit?.controllerId||null,statusChanges:eligible.filter(c=>selectedCharIds.includes(c.id)&&charStatusUpdates[c.id]).map(c=>({id:c.id,before:c.status,after:charStatusUpdates[c.id]}))},
+      mine:true, resolution:{sideA:[commanderA,...alliesA],sideB:[commanderB,...alliesB],outcomeKey,scores,subUnitId,winner:resolvedWinnerId,previousController:subUnit?.controllerId||null,statusChanges:eligible.filter(c=>selectedCharIds.includes(c.id)&&charStatusUpdates[c.id]).map(c=>({id:c.id,before:c.status,after:charStatusUpdates[c.id]}))},
       imageUrl: battleImageUrl,
       quote: finalQuote,
       summary: notes.trim() || `Nel ${date}, presso ${selectedNode.name}${subUnit ? ` (${subUnit.name})` : ''}, ${sideALabel} ha affrontato ${sideBLabel}. Esito: ${outcomeLabel}.`,
@@ -4185,11 +4351,11 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
     };
 
     setIsGenerating(false);
-    onCreate(newBattle, Object.fromEntries(Object.entries(charStatusUpdates).filter(([id])=>newBattle.characterIds.includes(id))), conquestUpdate);
+    onCreate(newBattle, Object.fromEntries(Object.entries(charStatusUpdates).filter(([id])=>newBattle.characterIds.includes(id))));
   };
 
   return (
-    <ModalWrapper title="Registro Battaglie & Megabattle (Conquista Automatica)" onClose={onClose} wide>
+    <ModalWrapper title="Registro Battaglie & Megabattle · Nessun trasferimento territoriale" onClose={onClose} wide>
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-2"><label className="block text-[#C5A059] mb-1">Titolo della Battaglia *</label><input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="es. Assalto allo Space Hulk Ferrum Maledictum" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
@@ -4201,13 +4367,13 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
             <label className="block text-[#C5A059] font-semibold">Schieramento A (Comandante)</label>
             <select value={commanderA} onChange={(e) => setCommanderA(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]">{factionOptions.map((f) => (<option key={f.id} value={f.id}>{f.name}</option>))}</select>
             {alliesA.map((aid, idx) => (<div key={idx} className="flex gap-1.5"><select value={aid} onChange={(e) => setAlliesA((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))} className="flex-1 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]">{factionOptions.map((f) => (<option key={f.id} value={f.id}>{f.name}</option>))}</select><button type="button" onClick={() => setAlliesA((prev) => prev.filter((_, i) => i !== idx))} className="px-2 text-red-300">×</button></div>))}
-            <button type="button" onClick={() => setAlliesA((prev) => [...prev, factionOptions[0]?.id || 'cordon-gholem'])} className="text-[11px] text-[#C5A059] hover:underline">+ Alleato (Megabattle)</button>
+            <button type="button" onClick={() => setAlliesA((prev) => [...prev, factionOptions[0]?.id || ''])} className="text-[11px] text-[#C5A059] hover:underline">+ Alleato (Megabattle)</button>
           </div>
           <div className="p-3 rounded bg-[#101318] border border-[#C5A059]/25 space-y-2">
             <label className="block text-[#C5A059] font-semibold">Avversario — Schieramento B</label>
             <select value={commanderB} onChange={(e) => setCommanderB(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2 py-1.5 text-[#E6E0D4]">{factionOptions.map((f) => (<option key={f.id} value={f.id}>{f.name}</option>))}</select>
             {alliesB.map((aid, idx) => (<div key={idx} className="flex gap-1.5"><select value={aid} onChange={(e) => setAlliesB((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))} className="flex-1 bg-[#0F1115] border border-[#C5A059]/25 rounded px-2 py-1 text-[#E6E0D4]">{factionOptions.map((f) => (<option key={f.id} value={f.id}>{f.name}</option>))}</select><button type="button" onClick={() => setAlliesB((prev) => prev.filter((_, i) => i !== idx))} className="px-2 text-red-300">×</button></div>))}
-            <button type="button" onClick={() => setAlliesB((prev) => [...prev, factionOptions[0]?.id || 'neutral-garrison'])} className="text-[11px] text-[#C5A059] hover:underline">+ Alleato (Megabattle)</button>
+            <button type="button" onClick={() => setAlliesB((prev) => [...prev, factionOptions[0]?.id || ''])} className="text-[11px] text-[#C5A059] hover:underline">+ Alleato (Megabattle)</button>
           </div>
         </div>
 
@@ -4216,17 +4382,17 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
           <div><label className="block text-[#C5A059] mb-1">Sub-Unità / Subsettore Conteso</label><select value={subUnitId} onChange={(e) => setSubUnitId(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">{(selectedNode?.subUnits || []).map((su) => (<option key={su.id} value={su.id}>{su.name}</option>))}</select></div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div><label className="block text-[#C5A059] mb-1">Esito dello Scontro</label><select value={outcomeKey} onChange={(e) => setOutcomeKey(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">{outcomeOptions.map((o) => (<option key={o.key} value={o.key}>{o.label}</option>))}</select></div>
-          {winningDynastyCandidates.length > 0 && (
-            <div>
-              <label className="block text-[#C5A059] mb-1">Assegna Conquista Sub-Unità a</label>
-              <select value={conquestBeneficiaryId} onChange={(e) => setConquestBeneficiaryId(e.target.value)} className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-2.5 py-2 text-[#E6E0D4]">
-                {winningDynastyCandidates.map((did) => (<option key={did} value={did}>{getFactionName(did)}</option>))}
-              </select>
-            </div>
-          )}
-        </div>
+        <Score160 s={scores} set={score}/>
+
+
+
+
+
+
+
+
+
+
 
         {data.characters.length > 0 && (
           <div className="space-y-2">
@@ -4270,9 +4436,9 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
           <div><label className="block text-[#C5A059] mb-1">Pict-Capture (Foto Battaglia)</label><input type="file" accept="image/*" onChange={handlePhoto} className="text-[11px] text-[#9CA3AF] mt-1" /></div>
         </div>
 
-        <button type="submit" disabled={duplicate || uploading || availableNodes.length === 0 || isGenerating} className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-40 text-[#0F1115] font-semibold flex items-center justify-center gap-2">
+        <button type="submit" disabled={!outcomeKey || duplicate || uploading || availableNodes.length === 0 || isGenerating} className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-40 text-[#0F1115] font-semibold flex items-center justify-center gap-2">
           {isGenerating && <Loader2 className="w-4 h-4" />}
-          <span>Archivia Battaglia & Aggiorna Mappa</span>
+          <span>Convalida e archivia</span>
         </button>
       </form>
     </ModalWrapper>
