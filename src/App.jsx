@@ -1671,7 +1671,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.6.3 · {state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.7.0 · {state}
         {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
       </div>
@@ -1776,7 +1776,7 @@ export default function App() {
         {activeTab==='command'&&role==='admin'&&<CommandBoard reload={load} key={session.userId} data={data}/>}
         {activeTab==='strategy'&&isLoggedIn&&<Strategy reload={load} key={session.userId||role} data={data} session={session} go={nodeId=>{setSelectedNodeId(nodeId);setActiveTab('map')}}/>}
         {activeTab === 'map' && (
-          <StarMapSection
+          <StarMapSection mine={session?.dynastyId} onEngage={()=>setActiveTab('engagements')}
             data={data}
             setData={setData}
             role={role}
@@ -2093,7 +2093,7 @@ function Brief160({plan:p,set,locked=false}){
  <label className="block">Missione<select aria-label="Missione" className={field160} value={i} onChange={e=>set({...plan160(+e.target.value,p.points),instructions:p.instructions||''})}>
  {BRIEFINGS.map(([t],j)=><option value={j} key={t}>{j>=9?'ZM · ':''}{t}</option>)}<option value="12">Altra</option></select></label>
  {other&&<label className="block">Specifica missione e fonte<input className={field160} placeholder="Titolo · Journal · pagina" maxLength={220} value={p.mission} onChange={e=>change('mission',e.target.value)}/></label>}
- <label className="block">Punti per parte<input className={field160} inputMode="numeric" maxLength={6} value={p.points} onChange={e=>change('points',e.target.value.replace(/\D/g,''))}/></label>
+ <label className="block">{p.team?'Punti dello schieramento A':'Punti per parte'}<input className={field160} inputMode="numeric" maxLength={6} value={p.points} onChange={e=>change('points',e.target.value.replace(/\D/g,''))}/></label>
  {!locked&&<div className="flex flex-wrap gap-1">{[1000,1500,2000,2500,3000].map(v=><button type="button" className={+p.points===v?gold160:btn160} key={v} onClick={()=>change('points',v)}>{v}</button>)}</div>}
  <p className="text-xs text-[#b8c5d2]">Crescita libera. Concordate la forza prima di ogni partita.{!other&&+p.points!==(zm?1500:3000)?' Formato di campagna. Concordate anche tavolo, distanze e liste.':''}</p>
  {!zm&&<label className="block">Schieramento{other?<input className={field160} value={p.deployment} onChange={e=>change('deployment',e.target.value)}/>:<select aria-label="Schieramento" className={field160} value={p.deployment} onChange={e=>change('deployment',e.target.value)}>{maps160.map(([t])=><option key={t}>{t}</option>)}</select>}</label>}
@@ -2101,7 +2101,7 @@ function Brief160({plan:p,set,locked=false}){
  <label className="block">Obiettivi, tavolo e accordi<textarea className={field160} maxLength={1500} rows={3} value={p.instructions||''} onChange={e=>change('instructions',e.target.value)}/></label>
  </div>
  <div className="space-y-2 bg-[#0c1118] rounded p-3 min-w-0">
- <div className="font-mono-imp text-xs text-[#8ed3c6]">{other?'JOURNAL / SCENARIO LIBERO':zm?'ZONE MORTALIS':'IMPERIUM AT WAR'} · {p.points} pt</div>
+ <div className="font-mono-imp text-xs text-[#8ed3c6]">{other?'JOURNAL / SCENARIO LIBERO':zm?'ZONE MORTALIS':'IMPERIUM AT WAR'} · {p.team?p.team.aPoints+' / '+p.team.bPoints:p.points} pt</div>
  <h4 className={heading160}>{p.mission||'Altra missione'}</h4>
  {other?<p className="whitespace-pre-wrap">{p.instructions||'Annota le condizioni di vittoria e le regole del supplemento.'}</p>:<>
  <p>{spec?.[2]} {objectives160[i]}</p>
@@ -2128,19 +2128,101 @@ function Score160({s,set}){
  <p className="text-[#efd49a]" role="status">{verdict160(s)?.text||'Inserisci anche gli zeri. Scarto 1–5 marginale, da 6 decisiva.'}</p></div>
 }
 const types160={interception:'A · Intercettazione',invasion:'B · Invasione',boarding:'C · Abbordaggio'};
-function Encounter160({c,node,send,name}){
+function Contact170({pair,gm,mine,...props}){
+ const [first,select]=useState(mine===pair.b&&!gm?pair.b:pair.a),[switched,flip]=useState(false);
+ const c=first===pair.a?pair:{...pair,a:pair.b,b:pair.a,fa:pair.fb,fb:pair.fa};
+ return <Encounter160 key={c.a} {...props} c={c} switched={switched} direction={gm&&<label className="block">Attaccante A<select className={field160} value={first} onChange={ev=>{flip(true);select(ev.target.value)}}>
+ {[pair.a,pair.b].map(id=><option key={id} value={id}>{props.name(id)}</option>)}</select></label>}/>
+}
+function Manual170({data,positions,send,name}){
+ const [site,locate]=useState(data.nodes[0]?.id),[a,setA]=useState(data.dynasties[0]?.id),[b,setB]=useState(data.dynasties[1]?.id);
+ const field=(title,value,set,list)=><label>{title}<select className={field160} value={value} onChange={ev=>set(ev.target.value)}>{list.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>;
+ if(!a||!b||!site)return null;
+ const there=id=>positions.some(f=>f.house===id&&f.location===site);
+ return <details className={card160}><summary className="cursor-pointer">GM · Battaglia concordata</summary>
+ <p>Consente uno scontro anche senza contatto. Per conquistare un settore resta necessaria la flotta attaccante sul nodo.</p>
+ <div className="grid gap-2 sm:grid-cols-3">{field('Nodo',site,locate,data.nodes)}{field('Comandante A',a,setA,data.dynasties)}{field('Comandante B',b,setB,data.dynasties)}</div>
+ {a===b?<p>Seleziona due dinastie diverse.</p>:<Encounter160 key={JSON.stringify([a,b,site])} c={{site,a,b,manual:true,fa:there(a),fb:there(b)}} node={data.nodes.find(n=>n.id===site)} send={send} name={name}/>}</details>
+}
+function Team170({e,data,send,positions,name,gm,mine,dirty}){
+ const team=e.plan.team,ref={id:e.id,version:e.version};
+ const [rows,set]=useState(team?.roster||[e.a,e.b].map((house,i)=>({house,side:i?'B':'A',pts:e.plan.points,goal:''})));
+ const [beneficiary,award]=useState(team?.beneficiary||e.a),[date,schedule]=useState(team?.date||''),[objective,write]=useState(team?.objective||''),[approve,allow]=useState(false),[reason,explain]=useState('');
+ const free=data.dynasties.filter(d=>!rows.some(r=>r.house===d.id));
+ const total=side=>rows.filter(r=>r.side===side).reduce((a,r)=>a+Number(r.pts),0);
+ const unequal=total('A')!==total('B');
+ const change=(house,patch)=>set(rows.map(m=>m.house===house?{...m,...patch}:m));
+ const member=team?.roster.find(r=>r.house===mine);
+ const editable=e.phase==='open'&&!e.report;
+ const ready=team?.roster.every(r=>r.state==='accepted');
+ return <>
+ {team&&<div className="space-y-2 bg-[#0c1118] p-3 rounded">
+ <h4 className={heading160}>{team.roster.length>2?'Megabattle':'Scontro concordato'} · {ready?'Pronto':'Inviti da risolvere'}</h4>
+ {team.date&&<p>Data proposta · {team.date.split('-').reverse().join('/')}</p>}
+ {team.objective&&<p>{team.objective}</p>}
+ <div className="grid sm:grid-cols-2 gap-3">{['A','B'].map(side=><div key={side} className="min-w-0">
+ <strong className="text-[#efd49a]">{side} · {side==='A'?team.aPoints:team.bPoints} pt</strong>
+ {team.roster.filter(m=>m.side===side).map(m=><div key={m.house} className="border-t border-gray-700 py-2">
+ <p>{name(m.house)} · {m.pts} pt</p>
+ <p className={m.state==='accepted'?'text-teal-200 text-xs':'text-amber-300 text-xs'}>{[e.a,e.b].includes(m.house)?'Comandante':({pending:'Invito inviato',accepted:'Confermato',declined:'Rinuncia'})[m.state]}{m.reason?' · '+m.reason:''}</p>
+ {m.goal&&<p className="text-xs">{m.goal}</p>}</div>)}</div>)}</div>
+ {e.sector&&<p>In caso di vittoria di A il settore spetta a {name(team.beneficiary)}.</p>}
+ {editable&&member&&![e.a,e.b].includes(mine)&&<div className="flex flex-wrap gap-2">
+ <button className={gold160} disabled={member.state==='accepted'} onClick={()=>send('respond',{...ref,answer:'accepted'})}>Accetta invito</button>
+ <input className={field160} placeholder="Motivo della rinuncia" value={reason} onChange={ev=>explain(ev.target.value)} maxLength={400}/>
+ <button className={btn160} disabled={!reason.trim()} onClick={()=>send('respond',{...ref,answer:'declined',reason})}>Rinuncia</button></div>}
+ </div>}
+ {gm&&editable&&<details className="space-y-3 rounded border border-[#c5a059]/40 p-3">
+ <summary className="text-[#efd49a] cursor-pointer">Organizza Megabattle · data, alleati e punti</summary>
+ <p className="text-xs">Salva prima la missione. La composizione blocca il piano tattico. Puoi cambiare gli schieramenti fino al primo rapporto. Ogni modifica richiede nuove accettazioni degli alleati con giocatore. Il GM rappresenta le casate libere.</p>
+ <label className="block">Data proposta<input type="date" className={field160} value={date} onChange={ev=>schedule(ev.target.value)}/></label>
+ <input className={field160} value={objective} placeholder="Obiettivo comune e accordi" maxLength={550} onChange={ev=>write(ev.target.value)}/>
+ <div className="grid md:grid-cols-2 gap-3">{['A','B'].map(side=><div className="min-w-0 space-y-2" key={side}>
+ <h4 className={heading160}>{side} · {total(side)} pt</h4>
+ {rows.filter(r=>r.side===side).map(m=><div key={m.house} className="bg-[#0d1219] rounded p-2">
+ <p>{name(m.house)} · {positions.find(f=>f.house===m.house)?.location===e.site?'Flotta presente':'Senza flotta sul nodo'}</p>
+ <label>Punti<input className={field160} inputMode="numeric" maxLength={6} value={m.pts} onChange={ev=>change(m.house,{pts:ev.target.value.replace(/\D/g,'')})}/></label>
+ <input className={field160} value={m.goal} placeholder="Obiettivo individuale" maxLength={350} onChange={ev=>change(m.house,{goal:ev.target.value})}/>
+ {![e.a,e.b].includes(m.house)&&<button className={btn160} onClick={()=>{set(rows.filter(x=>x.house!==m.house));if(beneficiary===m.house)award(e.a)}}>Rimuovi alleato</button>}
+ </div>)}
+ <select className={field160} aria-label={'Invita alleato '+side} value="" disabled={!free.length} onChange={ev=>set([...rows,{side,house:ev.target.value,pts:1000,goal:''}])}><option value="">{free.length?'Invita alleato '+side:'Nessuna altra dinastia'}</option>{free.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select>
+ </div>)}</div>
+ {e.sector&&<label className="block">Beneficiario della conquista<select className={field160} value={beneficiary} onChange={ev=>award(ev.target.value)}>{rows.filter(m=>m.side==='A').map(m=><option key={m.house} value={m.house}>{name(m.house)}</option>)}</select></label>}
+ {unequal&&<label className="block text-amber-200"><input type="checkbox" checked={approve} onChange={ev=>allow(ev.target.checked)}/> Autorizzo la disparità di punti</label>}
+ {dirty&&<p className="text-amber-200">Prima salva il piano condiviso nella sezione della missione.</p>}
+ <button className={gold160} disabled={dirty||rows.some(m=>!/^\d+$/.test(m.pts)||+m.pts<1)||unequal&&!approve} onClick={()=>send('organize',{...ref,roster:rows,date,objective,beneficiary,asymmetric:approve})}>Salva schieramenti e inviti</button>
+ </details>}
+ </>
+}
+function Decision170({e,node,data,name,positions,losers,result,target,send}){
+ const [routes,set]=useState({}),[waiver,explain]=useState('');
+ const present=positions.filter(f=>f.location===e.site&&losers.includes(f.house));
+ const adjacent=data.nodes.filter(n=>n.id!==e.site&&(n.connections?.includes(e.site)||node?.connections?.includes(n.id)));
+ const required=result?.code.startsWith('decisive')&&present.some(f=>!routes[f.house]);
+ const beneficiary=e.plan.team?.beneficiary||e.a;
+ return <div className="space-y-2">
+ <p>{target&&result?.code.endsWith('_a')?'Trasferimento a '+name(beneficiary)+' · '+target:'Controllo del settore invariato'}</p>
+ {present.length>0&&<p className="text-xs">Ritirata obbligatoria dopo una sconfitta decisiva, facoltativa dopo una marginale. La ritirata annulla eventuali richieste Warp e conquista gli NPC all’arrivo.</p>}
+ {present.map(f=><label key={f.house} className="block">{name(f.house)}{f.pending?' · Salto pendente':''}
+ <select className={field160} value={routes[f.house]||''} onChange={ev=>set({...routes,[f.house]:ev.target.value})}><option value="">Rimane sul nodo</option>{adjacent.map(n=><option key={n.id} value={n.id}>Ripiega su {n.name}</option>)}</select></label>)}
+ {required&&<label className="block">Deroga GM per le flotte che restano<input className={field160} placeholder="Motivazione obbligatoria" maxLength={400} value={waiver} onChange={ev=>explain(ev.target.value)}/></label>}
+ <button className={gold160} disabled={required&&!waiver.trim()} onClick={()=>{if(window.confirm('Convalidare risultato, movimenti e controllo del settore?'))send('confirm',{id:e.id,version:e.version,retreats:routes,waiver:required?waiver:'',tokens:Object.fromEntries(present.map(f=>[f.house,f.token]))})}}>Convalida e pubblica</button>
+ </div>
+}
+
+function Encounter160({c,node,send,name,direction,switched}){
  const targets=c.fa?(node?.subUnits||[]).filter(s=>s.controllerId===c.b):[];
  const [kind,pick]=useState('interception'),[sector,choose]=useState('');
  const recommend=(k,s)=>suggestBrief(node,targets.find(t=>t.id===s),k==='boarding'?'boarding':'auto');
  const [plan,set]=useState(()=>plan160(recommend(kind,sector)));
  function change(k,s){pick(k);choose(s);set({...plan160(recommend(k,s),plan.points),instructions:plan.instructions})}
- return <details className={card160}>
- <summary className="cursor-pointer text-[#efd49a]">{node?.name} · {c.fa&&c.fb?'Flotte in contatto':'Flotta e presidio'} · A {name(c.a)} → B {name(c.b)}</summary>
- <div className="grid gap-3 md:grid-cols-2"><label>Operazione<select className={field160} value={kind} onChange={e=>change(e.target.value,e.target.value==='invasion'?targets[0]?.id:'')}>{Object.entries(types160).map(([v,t])=><option key={v} disabled={v==='invasion'&&!targets.length} value={v}>{t}</option>)}</select></label>
+ return <details open={!!c.manual||!!switched} className={card160}>
+ <summary className="cursor-pointer text-[#efd49a]">{node?.name} · {c.manual?'Battaglia concordata':c.fa&&c.fb?'Flotte in contatto':'Flotta e presidio'} · A {name(c.a)} → B {name(c.b)}</summary>
+ <div className="grid gap-3 md:grid-cols-2">{direction}<label>Operazione<select className={field160} value={kind} onChange={e=>change(e.target.value,e.target.value==='invasion'?targets[0]?.id:'')}>{Object.entries(types160).map(([v,t])=><option key={v} disabled={v==='invasion'&&!targets.length} value={v}>{t}</option>)}</select></label>
  {kind!=='interception'&&<label>Settore in palio<select className={field160} value={sector} onChange={e=>change(kind,e.target.value)}>{kind==='boarding'&&<option value="">Nessuno</option>}{targets.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}</div>
  <p>{sector?'Solo la vittoria di A convalidata dal GM trasferisce il settore.':'Nessun trasferimento territoriale.'} Missione consigliata · {BRIEFINGS[recommend(kind,sector)][0]}</p>
  <Brief160 plan={plan} set={set}/>
- <button className={gold160} disabled={!valid160(plan)||(!sector&&kind==='invasion')} onClick={()=>send('open',{a:c.a,b:c.b,site:c.site,kind,sector,plan})}>Apri ingaggio</button></details>
+ <button className={gold160} disabled={!valid160(plan)||(!sector&&kind==='invasion')} onClick={()=>send('open',{manual:!!c.manual,a:c.a,b:c.b,site:c.site,kind,sector,plan})}>Apri ingaggio</button></details>
 }
 function draftKey161(user,e){return 'rw.report.161.'+user+'.'+e.id}
 function rosterText(value){
@@ -2195,7 +2277,11 @@ function ParticipantPicker({data,sideA,sideB,selected,onChange,review=false}){
  </details>
 }
 
-function Case160({e,data,node,gm,name,send,user}){
+function Case160({e,data,node,gm,name,send,user,positions,mine}){
+ const team=e.plan.team, commander=gm||[e.a,e.b].includes(mine);
+ const ready=!team||team.roster.every(m=>m.state==='accepted');
+ const members=side=>team?team.roster.filter(m=>m.side===side&&m.state==='accepted').map(m=>m.house):[side==='A'?e.a:e.b];
+ const sideA=members('A'),sideB=members('B');
  const locked=e.phase==='review', key=draftKey161(user,e);
  const [storageError,warnStorage]=useState(false);
  const [saved]=useState(()=>{
@@ -2210,14 +2296,14 @@ function Case160({e,data,node,gm,name,send,user}){
  const old=saved||e.report||{};
  const [plan,set]=useState(e.plan),[s,score]=useState(old.scores||['','','','']);
  const [notes,write]=useState(old.notes||''),[story,edit]=useState(old.story||''),[title,titleSet]=useState(old.title||''),[date,dateSet]=useState(old.date||'014.M31');
- const allowedIds=new Set(data.characters.filter(c=>c.status==='Attivo'&&[e.a,e.b].includes(c.dynastyId)).map(c=>c.id));
+ const allowedIds=new Set(data.characters.filter(c=>c.status==='Attivo'&&[...sideA,...sideB].includes(c.dynastyId)).map(c=>c.id));
  const [reason,why]=useState(''),[roster,mark]=useState(old.characters||[]);
- const characters=useMemo(()=>locked?roster:roster.filter(id=>allowedIds.has(id)),[locked,roster,data.characters,e.a,e.b]);
+ const characters=useMemo(()=>locked?roster:roster.filter(id=>allowedIds.has(id)),[locked,roster,data.characters,e.a,e.b,team]);
  const [omitted]=useState(()=>locked?0:roster.length-characters.length);
  const [thinking,think]=useState(false),[error,tell]=useState('');
  useEffect(()=>set(e.plan),[e.version]);
  useEffect(()=>{
-  if(!user)return;
+  if(!user||!commander)return;
   try{
    if(locked)sessionStorage.removeItem(key);
    else sessionStorage.setItem(key,JSON.stringify({version:e.version,scores:s,notes,story,title,date,characters}));
@@ -2230,7 +2316,7 @@ function Case160({e,data,node,gm,name,send,user}){
  async function narrate(){
   if(story&& !window.confirm('Sostituire la bozza della cronaca?'))return;
   think(true);tell('');
-  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:name(e.a),B:name(e.b),esito:result?.text,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name).join(', ').slice(0,1800),appunti:notes});
+  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:sideA.map(name).join(' + '),B:sideB.map(name).join(' + '),esito:result?.text,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name).join(', ').slice(0,1800),appunti:notes});
   if(r.isLiveAI)edit(r.text);else tell(r.error+' Gli appunti e la cronaca precedente restano disponibili.');
   think(false);
  }
@@ -2238,10 +2324,12 @@ function Case160({e,data,node,gm,name,send,user}){
  <div className="text-xs text-[#8ed3c6] font-mono-imp">{locked?'IN ATTESA DEL GM':'DA GIOCARE / INSERIRE RISULTATO'} · {types160[e.kind]}</div>
  <h3 className={heading160}>{node?.name||e.site} · {target||'Nessun settore in palio'}</h3>
  <p>A · {name(e.a)}<br/>B · {name(e.b)}</p>
+ <Team170 key={e.version} {...{e,data,send,positions,name,gm,mine,dirty}}/>
  {e.reason&&<p className="text-amber-200">Rettifica richiesta dal GM · {e.reason}</p>}
- <details open={!locked} className="space-y-3"><summary className="cursor-pointer text-[#efd49a]">{plan.mission} · {plan.points} pt · Piano di battaglia</summary>
- <Brief160 plan={plan} set={set} locked={locked}/>
+ <details open={!locked&&!team} className="space-y-3"><summary className="cursor-pointer text-[#efd49a]">{plan.mission} · {team?team.aPoints+' / '+team.bPoints:plan.points} pt · Piano di battaglia</summary>
+ <Brief160 plan={plan} set={set} locked={locked||!!team||!commander}/>
  {dirty&&<div className="flex flex-wrap gap-2"><button className={btn160} disabled={!valid160(plan)} onClick={()=>send('plan',{...ref,plan})}>Salva piano condiviso</button><button className={btn160} onClick={()=>set(e.plan)}>Ripristina piano</button></div>}</details>
+ {commander&&ready&&<>
  <fieldset disabled={locked||thinking} className="space-y-3 min-w-0">
  <Score160 s={s} set={score}/>
  <div className="grid sm:grid-cols-2 gap-2"><label>Titolo facoltativo<input className={field160} maxLength={200} value={title} onChange={ev=>titleSet(ev.target.value)}/></label>
@@ -2249,7 +2337,7 @@ function Case160({e,data,node,gm,name,send,user}){
  </fieldset>
  {omitted>0&&<p className="text-amber-200">Partecipanti non disponibili rimossi dalla bozza · {omitted}. Verifica la cronaca prima di inviare.</p>}
  <fieldset className="min-w-0" disabled={thinking}>
- <ParticipantPicker data={data} sideA={[e.a]} sideB={[e.b]} selected={characters} onChange={mark} review={locked}/>
+ <ParticipantPicker data={data} sideA={sideA} sideB={sideB} selected={characters} onChange={mark} review={locked}/>
  </fieldset>
  <fieldset disabled={locked||thinking} className="space-y-3 min-w-0">
  <label className="block">Appunti · testo o punti elenco<textarea rows={4} maxLength={6500} className={field160} value={notes} onChange={ev=>write(ev.target.value)}/></label>
@@ -2259,8 +2347,10 @@ function Case160({e,data,node,gm,name,send,user}){
  {!locked&&<><p className="text-xs">Se la cronaca è vuota saranno pubblicati gli appunti. Salva il piano prima di inviare. {storageError?'Salvataggio locale non disponibile. Copia gli appunti prima di ricaricare.':'Bozza salvata in questa scheda fino all’invio o alla chiusura.'}</p>
  <button className={gold160} disabled={dirty||!result} onClick={()=>send('submit',{...ref,scores:s,notes,story,title,date,characters})}>Invia al GM</button></>}
  </fieldset>
+ </>}
+ {!commander&&locked&&e.report&&<p>{result?.text} · {e.report.story||e.report.notes}</p>}
  {gm&&<div className="space-y-2 border-t border-[#c5a059]/30 pt-3">
- {locked&&<><p>{target&&result?.code.endsWith('_a')?'Trasferimento a '+name(e.a)+' · '+target:'Controllo territoriale invariato'}</p><button className={gold160} onClick={()=>{if(window.confirm('Convalidare e pubblicare il risultato?'))send('confirm',ref)}}>Convalida e pubblica</button></>}
+ {locked&&<Decision170 {...{e,node,data,name,positions,result,target,send}} losers={result?.code.endsWith('_a')?sideB:result?.code.endsWith('_b')?sideA:[]}/>}
  <details><summary className="cursor-pointer">Gestione GM · rettifica o annullamento</summary>
  <input className={field160} placeholder="Motivazione obbligatoria" maxLength={1000} value={reason} onChange={ev=>why(ev.target.value)}/>
  {locked&&<button disabled={!reason.trim()} className={btn160} onClick={()=>send('return',{...ref,reason})}>Richiedi rettifica</button>}
@@ -2283,20 +2373,22 @@ function Engagements({data,session,done}){
     try{sessionStorage.removeItem(draftKey161(session.userId,p))}catch{}
    }
    if(cmd==='confirm'){done('eng-'+p.id);return}
-   show(next);tell(({open:'Ingaggio aperto',submit:'Rapporto inviato al GM',plan:'Piano aggiornato',return:'Rettifica richiesta',cancel:'Ingaggio annullato'})[cmd]||'');
+   show(next);tell(({organize:'Schieramenti salvati.',respond:'Risposta registrata.',open:'Ingaggio aperto',submit:'Rapporto inviato al GM',plan:'Piano aggiornato',return:'Rettifica richiesta',cancel:'Ingaggio annullato'})[cmd]||'');
   }catch(err){if(n===seq.current)tell(err.code==='PGRST202'?'Installa la migrazione SQL 1.6.0.':err.message||'Errore di rete')}
   finally{if(n===seq.current)wait(false)}
  }
  useEffect(()=>{send();return ()=>{seq.current++}},[data.revision]);
- const contacts=(board?.contacts||[]).filter(c=>!board.cases.some(e=>e.site===c.site&&[e.a,e.b].includes(c.a)&&[e.a,e.b].includes(c.b))).flatMap(c=>[c,{...c,a:c.b,b:c.a,fa:c.fb,fb:c.fa}].filter(r=>gm||session.dynastyId===r.a));
+ const contacts=(board?.contacts||[]).filter(c=>!board.cases.some(e=>e.site===c.site&&[e.a,e.b].includes(c.a)&&[e.a,e.b].includes(c.b)));
  return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className={heading160}>Ingaggi · Coronid</h2><button className={btn160} onClick={()=>send()}>Aggiorna ingaggi</button></div>
  {(busy||msg)&&<p className="sticky top-1 z-10 p-2 text-[#efd49a] bg-[#191f29]" role="status">{busy?'Sincronizzazione…':msg}</p>}
- {board?.cases.map(e=><Case160 user={session.userId} key={e.id+(e.phase==='review'?e.version:JSON.stringify(e.report))} e={e} data={data} node={node(e.site)} gm={gm} name={name} send={send}/>)}
+ {board&&!board.positions&&<p role="alert">Applica la migrazione 1.7.0 prima di gestire gli ingaggi.</p>}
+ {board?.positions&&board.cases.map(e=><Case160 positions={board.positions||[]} mine={session.dynastyId} user={session.userId} key={e.id+(e.phase==='review'?e.version:JSON.stringify(e.report))} e={e} data={data} node={node(e.site)} gm={gm} name={name} send={send}/>)}
+ {gm&&board?.positions&&<Manual170 data={data} positions={board.positions||[]} send={send} name={name}/>}
  <h3 className={heading160}>Contatti disponibili</h3>
- <p>Il contatto è automatico. A prende l’iniziativa. Per invadere occorre una flotta sul nodo e un settore di B come bersaglio. Solo il GM convalida i risultati.</p>
+ <p>Il contatto è automatico. A prende l’iniziativa. Per invadere occorre una flotta sul nodo e un settore di B come bersaglio. Per una Megabattle apri lo scontro tra i comandanti. Il GM può poi invitare le altre dinastie e convalidare l’esito.</p>
  {board&&!contacts.length&&<p className="text-gray-400">Nessun nuovo contatto. Puoi preparare una partita qui sotto.</p>}
- {contacts.map(c=><Encounter160 key={JSON.stringify([c.site,c.a,c.b,c.fa,c.fb])} c={c} node={node(c.site)} name={name} send={send}/>)}
+ {board?.positions&&contacts.map(c=><Contact170 key={JSON.stringify([c.site,c.a,c.b,c.fa,c.fb])} pair={c} gm={gm} mine={session.dynastyId} node={node(c.site)} name={name} send={send}/>)}
  <details className={card160}><summary className="cursor-pointer text-[#efd49a]">Tavolo di prova · missioni e schieramenti</summary><p>Simulazione privata, senza salvataggio.</p><Brief160 plan={plan} set={set}/></details>
  </fieldset>
 }
@@ -2421,7 +2513,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.6.3</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.7.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -2655,7 +2747,7 @@ function plotSector(nodes, width, height, zoom, pan, selectedId) {
   return {points,labels,scale,cx,cy,origin:[px(50),py(50)]};
 }
 
-function SectorChart({nodes,selected,select,controller,tier,fleets=[]}){
+function SectorChart({nodes,selected,select,controller,tier,fleets=[],sites=[],mine}){
   const [zoom,setZoom]=useState(1);
   const [pan,setPan]=useState({x:0,y:0});
   const [size,setSize]=useState({width:760,height:480});
@@ -2735,10 +2827,15 @@ function SectorChart({nodes,selected,select,controller,tier,fleets=[]}){
         if(!b||a.id>=id||(local&&!direct))return null;
         return <line key={a.id+'-'+id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={direct?'#f4cb7c':'#9db5c6'} strokeWidth={direct?2:1.3} opacity={direct ? .94 : .57} strokeDasharray={direct?'none':'6 5'}/>;
       }))}
+      {fleets.filter(f=>f.origin&&f.location===selected?.id&&byId.has(f.origin)&&byId.has(f.location)).map(f=>{
+        const a=byId.get(f.origin),b=byId.get(f.location);
+        return <line key={f.house} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={f.color||'#92dcd7'} strokeWidth="3" strokeDasharray="9 5" opacity=".8" pointerEvents="none"/>;
+      })}
       {[...points].sort((a,b)=>Number(a.id===selected?.id)-Number(b.id===selected?.id)).map(p=>{
         const active=p.id===selected?.id, label=labels.get(p.id);
         const ctrl=controller(p);
-        const count=fleets.filter(f=>f.location===p.id).length;
+        const docked=fleets.filter(f=>f.location===p.id);
+        const count=docked.length;
         return <g key={p.id} role="button" aria-label={p.name} aria-pressed={active} tabIndex={0} className="cursor-pointer"
           onClick={()=>select(p.id)} onKeyDown={e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();focus(nodes.find(n=>n.id===p.id))}}}>
           <title>{p.name} · {ctrl.label}</title>
@@ -2747,6 +2844,9 @@ function SectorChart({nodes,selected,select,controller,tier,fleets=[]}){
             <circle r="21" fill="#0c121c" stroke={active?'#ffdb8d':'#637283'} strokeWidth={active?2:1}/>
             {active&&<circle r="24" fill="none" stroke="#ffdb8d" strokeDasharray="9 3"/>}
             <g transform="scale(1.43)"><MapNodeIconSVG category={p.nodeCategory} color={ctrl.color==='#9CA3AF'?'#c6d4df':ctrl.color} isPreview/></g>
+            {docked.some(f=>f.house===mine)&&<circle r="28" fill="none" stroke="#90ffee" strokeWidth="2"/>}
+            {docked.slice(0,3).map((f,i)=><path key={f.house} transform={'translate('+(-20+i*10)+' -19)'} d="M0 -9L5 5L0 2L-5 5Z" stroke="#05080e" fill={f.color||'#92dcd7'}/>)}
+            {sites.includes(p.id)&&<g transform="translate(-29 2)" aria-label="Ingaggio aperto"><circle r="10" fill="#822b30"/><path d="M-5 -5L5 5M-5 5L5 -5M-5 2L-2 5M2 5L5 2" stroke="#ffdfa1" strokeWidth="1.7"/></g>}
             {count>0&&<g transform="translate(17,-16)" aria-label={count+' flotte'}>
               <circle r="10" fill="#92dcd7" stroke="#101720" strokeWidth="1.5"/>
               <text fontSize="12" fontWeight="bold" textAnchor="middle" y="4" fill="#101720">{count}</text>
@@ -2770,9 +2870,23 @@ function SectorChart({nodes,selected,select,controller,tier,fleets=[]}){
   </>;
 }
 
-function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId, onOpenAddNode, onDeleteNode, onSelectBattle, showToast }) {
+function StarMapSection({ mine,onEngage,data, setData, role, selectedNodeId, setSelectedNodeId, onOpenAddNode, onDeleteNode, onSelectBattle, showToast }) {
   const nodes=useMemo(()=>normalizeRoutes(data.nodes),[data.nodes]);
   const selectedNode=nodes.find(n=>n.id===selectedNodeId)||nodes[0];
+  const [chart170,updateChart]=useState(null);
+  useEffect(()=>{
+   let live=true;
+   async function fetchChart(){
+    if(!supabase||role==='guest'||document.hidden)return;
+    try{const r=await supabase.rpc('rw_chart170');if(live)updateChart(r.error?{error:true}:r.data)}catch{if(live)updateChart({error:true})}
+   }
+   updateChart(null);fetchChart();
+   const timer=setInterval(fetchChart,45000);document.addEventListener('visibilitychange',fetchChart);
+   return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',fetchChart)};
+  },[role,mine,data.revision]);
+  const deployed=(role==='guest'?[]:chart170?.fleets||[]).map(f=>({...f,color:data.dynasties.find(d=>d.id===f.house)?.color||'#e3c587'}));
+  const stationed=deployed.filter(f=>f.location===selectedNode?.id);
+  const localBattle=chart170?.sites?.includes(selectedNode?.id);
   const nodeBattles = data.battles.filter((b) => b.nodeId === selectedNode?.id);
 
   const getNodeController = node=>describeControl(data,node);
@@ -2861,7 +2975,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.6.3 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.7.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -2871,7 +2985,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
           )}
         </div>
 
-        <SectorChart nodes={nodes} selected={selectedNode} select={setSelectedNodeId} controller={getNodeController} tier={data.mapTier}/>
+        <SectorChart nodes={nodes} selected={selectedNode} select={setSelectedNodeId} controller={getNodeController} tier={data.mapTier} fleets={deployed} sites={chart170?.sites||[]} mine={mine}/>
 
         <div className="px-4 py-3 bg-[#0F1218] border-t border-[#C5A059]/20 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-imp">
@@ -2920,6 +3034,15 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
                 </div>
               </div>
             </div>
+            {role!=='guest'&&chart170&&<div className="space-y-2 rounded border border-[#c5a059]/30 p-3 text-xs">
+             <h4 className="font-imperial text-[#efd49a]">Flotte sul nodo · {chart170.error?'—':stationed.length}</h4>
+             {chart170.error&&<p>Posizioni non disponibili. Verifica lo script 1.7.0.</p>}
+             {stationed.map(f=><div key={f.house} className="flex items-start gap-2"><svg width="15" height="18" className="shrink-0" viewBox="-7 -9 14 18"><path d="M0 -8L6 7L0 4L-6 7Z" stroke="#eee0bf" fill={f.color}/></svg><div>
+              <strong>{data.dynasties.find(d=>d.id===f.house)?.name}{mine===f.house?' · La tua flotta':''}</strong>
+              {f.origin&&<p className="text-gray-400">Ultima rotta da {nodes.find(n=>n.id===f.origin)?.name||f.origin}</p>}
+             </div></div>)}
+             {localBattle&&<button className={btn160} onClick={onEngage}>⚔ Ingaggio aperto · Vai agli ingaggi</button>}
+            </div>}
             <p className="text-xs text-[#D1C9BA] leading-relaxed">{selectedNode.description}</p>
             <div className="space-y-2.5">
               <h4 className="font-imperial text-xs uppercase tracking-widest text-[#C5A059]">Sub-Unità Strategiche ({selectedNode.subUnits?.length || 0})</h4>
