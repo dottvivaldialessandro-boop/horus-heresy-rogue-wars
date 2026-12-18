@@ -1419,7 +1419,7 @@ function Vault163({reload}){
  const labels={map_nodes:'Nodi',dynasties:'Dinastie',characters:'Effettivi',battles:'Battaglie',fleets:'Flotte',engagements:'Ingaggi',ledger:'Registro',versions163:'Versioni',links:'Comandi',command_log:'Assegnazioni storiche',timeline_events:'Eventi',vox_dispatches:'Vox'};
  return <fieldset disabled={busy} className={card160}>
   <h3 className={heading160}>Archivio di sicurezza · 1.6.3</h3>
-  <p>La copia sul server comprende campagna, comandi, flotte, ordini, ingaggi, registri e versioni narrative. Gli account e i ruoli restano invariati. Le immagini su Storage sono collegate.</p>
+  <p>La copia sul server comprende campagna, comandi, flotte, ordini, ingaggi, registri, diplomazia riservata e versioni narrative. Gli account e i ruoli restano invariati. Le immagini su Storage sono collegate.</p>
   <div className="flex flex-wrap items-center gap-2"><input maxLength={90} value={label} onChange={ev=>write(ev.target.value)} className={field160+' flex-1'} placeholder="Nome della copia"/><button className={gold160} onClick={()=>execute(save)}>Crea copia GM</button><button className={btn160} onClick={()=>execute(refresh)}>Aggiorna elenco</button></div>
   <label className="block"><input type="checkbox" checked={media} onChange={e=>include(e.target.checked)}/> Includi nel download le immagini collegate di campaign-media</label>
   <label className="block text-xs">Verifica file 1.6.3 con la copia sul server<input className={field160} type="file" accept=".json" onChange={e=>{const f=e.target.files[0];e.target.value='';if(f)execute(()=>inspect(null,f))}}/></label>
@@ -1665,13 +1665,13 @@ export default function App() {
     { id: 'characters', label: 'OdB', fullLabel: 'Personaggi & Unità', icon: Users },
     { id: 'timeline', label: 'Cronologia', fullLabel: 'Cronologia', icon: Clock },
     { id: 'vox', label: 'Vox', fullLabel: 'Dispacci Vox', icon: Radio },
-    ...(isLoggedIn?[{id:'strategy',label:'Strategia',fullLabel:'Strategia',icon:Shield},{id:'engagements',label:'Ingaggi',fullLabel:'Ingaggi',icon:Swords}]:[]),
+    ...(isLoggedIn?[{id:'strategy',label:'Strategia',fullLabel:'Strategia',icon:Shield},{id:'engagements',label:'Ingaggi',fullLabel:'Ingaggi',icon:Swords},{id:'diplomacy',label:'Diplomazia',fullLabel:'Diplomazia',icon:Seal190}]:[]),
     ...(role==='admin'?[{id:'command',label:'Plancia GM',fullLabel:'Plancia GM',icon:Compass}]:[])
   ];
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.8.0 · {state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.9.0 · {state}
         {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
       </div>
@@ -1772,6 +1772,7 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+        {activeTab==='diplomacy'&&isLoggedIn&&<Diplomacy190 key={JSON.stringify([session.userId,role,session.dynastyId])} data={data} session={session} onNavigate={handleCrossLinkNavigate}/>}
         {activeTab==='engagements'&&isLoggedIn&&<Engagements key={session.userId} data={data} session={session} done={async id=>{await load();setSelectedBattleId(id);setActiveTab('battles')}}/>}
         {activeTab==='command'&&role==='admin'&&<CommandBoard reload={load} key={session.userId} data={data}/>}
         {activeTab==='strategy'&&isLoggedIn&&<Strategy reload={load} key={session.userId||role} data={data} session={session} go={nodeId=>{setSelectedNodeId(nodeId);setActiveTab('map')}}/>}
@@ -2584,7 +2585,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.8.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.9.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -3128,7 +3129,7 @@ function StarMapSection({ session,onEngage,data, setData, role:actualRole, selec
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.8.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.9.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -3253,6 +3254,143 @@ function StarMapSection({ session,onEngage,data, setData, role:actualRole, selec
 // ============================================================================
 // SEZIONE 2: WIKI DINASTIE (UPLOAD STORAGE + MODIFICA DIRETTA + ELIMINA ADMIN)
 // ============================================================================
+const types190={peace:'Patto di non aggressione',passage:'Diritto di transito',joint:'Cooperazione militare',alliance:'Alleanza',intel:'Patto di intelligence',neutral:'Neutralità',rival:'Rivalità',war:'Guerra aperta'};
+const states190={pending:'In attesa',active:'In vigore',broken:'Concluso',betrayed:'Tradito',rejected:'Rifiutato',withdrawn:'Ritirato'};
+const acts190={declare:'Dichiarazione',offer:'Proposta',accept:'Ratifica',withdraw:'Ritiro',reject:'Rifiuto',break:'Rottura',betray:'Tradimento'};
+const unilateral190=t=>['war','rival'].includes(t);
+const Seal190=p=><SvgIcon {...p}><path d="M5 3h14v12H5zM8 7h8M8 10h5M10 17l-1 5 3-2 3 2-1-5"/><circle cx="12" cy="15" r="3"/></SvgIcon>;
+function usePacts190(){
+ const [list,set]=useState(null),[busy,wait]=useState(false),[message,tell]=useState('');
+ const seq=useRef(0),writing=useRef(false);
+ async function send(op='read',p={},silent=false){
+  if(writing.current)return false;
+  const n=++seq.current;
+  writing.current=op!=='read';
+  if(!silent){wait(true);tell('')}
+  try{
+   if(!supabase)throw Error('Diplomazia disponibile nella campagna online.');
+   const {data,error}=await supabase.rpc('rw_pact190',{op,p});
+   if(n!==seq.current)return false;
+   if(error)throw error;
+   set(data);
+   tell(op==='read'?'':op==='offer'&&unilateral190(p.type)?'Dichiarazione pubblicata.':acts190[op]+' · registrazione completata.');
+   return true;
+  }catch(e){
+   if(n===seq.current){if(op==='read')set(null);tell(e.code==='PGRST202'?'Applica lo script SQL 1.9.0.':e.message||'Diplomazia non disponibile. Aggiorna il registro.')}
+   return false;
+  }finally{if(n===seq.current){wait(false);writing.current=false}}
+ }
+ useEffect(()=>{
+  send();
+  const poll=()=>{if(!document.hidden)send('read',{},true)};
+  const id=setInterval(poll,45000);document.addEventListener('visibilitychange',poll);
+  return ()=>{seq.current++;clearInterval(id);document.removeEventListener('visibilitychange',poll)};
+ },[]);
+ return {list,busy,message,send};
+}
+function Record190({r,data,onNavigate}){
+ const name=id=>data.dynasties.find(d=>d.id===id)?.name||id;
+ return <>
+ <div className="flex flex-wrap gap-2 items-center">
+ <strong className="font-imperial text-base text-[#efd49a]">{types190[r.type]}</strong>
+ <span className={'text-xs rounded px-2 py-1 '+(r.status==='active'?'bg-teal-950 text-teal-200':r.status==='betrayed'?'bg-red-950 text-rose-200':'bg-[#252934] text-gray-200')}>{states190[r.status]}</span>
+ <span className="text-xs text-[#b8bec9]">{r.scope==='secret'?'Riservato · parti e GM':r.status==='pending'?'Pubblico alla ratifica':['rejected','withdrawn'].includes(r.status)?'Proposta privata':'Pubblico'}</span>
+ </div>
+ <div className="flex gap-2 items-center flex-wrap">{[r.a,r.b].map((id,i)=><React.Fragment key={id}>{!!i&&<span className="text-[#c5a059]">→</span>}<button type="button" className="text-left text-[#efd9af] hover:underline max-w-full" onClick={()=>onNavigate({type:'dynasty',id})}>{name(id)}</button></React.Fragment>)}</div>
+ <p className="whitespace-pre-wrap break-words">{r.terms}</p>
+ <ol className="text-xs space-y-2 border-l border-[#ad9156] pl-3">{r.events.map((ev,i)=><li key={i}>
+ <time className="text-gray-400">{new Date(ev.at).toLocaleString('it-IT')}</time> · <strong>{acts190[ev.action]}</strong> · {name(ev.house)}{ev.gm?' · GM':''}{ev.reason&&<p className="whitespace-pre-wrap mt-1">{ev.reason}</p>}
+ </li>)}</ol>
+ </>
+}
+function Card190({r,data,onNavigate,gm,mine,send}){
+ const [reason,write]=useState(''),[who,sign]=useState(r.a);
+ const pending=r.status==='pending',unilateral=unilateral190(r.type);
+ const acting=gm?who:mine;
+ const choices=pending?[...(gm||mine===r.b?['accept','reject']:[]),...(gm||mine===r.a?['withdraw']:[])]:r.status==='active'&&[r.a,r.b].includes(acting)&&(!unilateral||acting===r.a)?['break',...(gm&&!unilateral?['betray']:[])]:[];
+ const name=id=>data.dynasties.find(d=>d.id===id)?.name;
+ function run(op){
+  const house=pending?(op==='withdraw'?r.a:r.b):acting;
+  if(window.confirm(acts190[op]+' · '+types190[r.type]+'\nDinastia responsabile · '+name(house)+'\n'+(r.scope==='secret'?'Riservato alle parti e al GM.':'Accordo destinato alla pubblicazione in caso di ratifica.')+'\nConfermi?'))send(op,{id:r.id,version:r.version,acting:house,reason});
+ }
+ return <article className={card160}>
+ <Record190 {...{r,data,onNavigate}}/>
+ {choices.length>0&&<div className="border-t border-gray-700 pt-2 space-y-2">
+ {!pending&&gm&&!unilateral&&<label>Dinastia responsabile<select className={field160} value={who} onChange={ev=>sign(ev.target.value)}>{[r.a,r.b].map(id=><option key={id} value={id}>{name(id)}</option>)}</select></label>}
+ {pending&&gm&&<p className="text-xs text-gray-400">Accetta o rifiuta per {name(r.b)}. Ritira per {name(r.a)}.</p>}
+ <input className={field160} value={reason} onChange={ev=>write(ev.target.value)} maxLength={800} placeholder={pending?'Nota facoltativa':'Motivazione obbligatoria'}/>
+ <div className="flex flex-wrap gap-2">{choices.map(op=><button type="button" key={op} disabled={!pending&&!reason.trim()} className={op==='accept'?gold160:btn160} onClick={()=>run(op)}>{{accept:'Accetta',reject:'Rifiuta',withdraw:'Ritira proposta',break:unilateral?'Termina dichiarazione':'Rompi patto',betray:'Registra tradimento'}[op]}</button>)}</div>
+ </div>}
+ </article>
+}
+function Diplomacy190({data,session,onNavigate}){
+ const {list,busy,message,send}=usePacts190();
+ const gm=session.role==='admin',houses=data.dynasties;
+ const [chosen,pick]=useState(''),[dest,choose]=useState(''),[type,kind]=useState('peace'),[secret,hide]=useState(false),[terms,write]=useState(''),[tab,show]=useState('all'),[only,filter]=useState('');
+ const acting=gm?(houses.find(d=>d.id===chosen)||houses[0])?.id:session.dynastyId;
+ const others=houses.filter(d=>d.id!==acting);
+ const other=(others.find(d=>d.id===dest)||others[0])?.id;
+ const solo=unilateral190(type);
+ const rows=(list||[]).filter(r=>!only||[r.a,r.b].includes(only));
+ const groups={all:rows,pending:rows.filter(r=>r.status==='pending'),active:rows.filter(r=>r.status==='active'),past:rows.filter(r=>!['pending','active'].includes(r.status))};
+ const options=arr=>arr.map(d=><option key={d.id} value={d.id}>{d.name}</option>);
+ async function offer(){
+  if(!window.confirm((solo?'Pubblicare la dichiarazione':'Inviare la proposta')+' a '+houses.find(d=>d.id===other)?.name+'?'))return;
+  if(await send('offer',{acting,other,type,terms,scope:!solo&&secret?'secret':'public'})){write('');show('all');filter('')}
+ }
+ return <fieldset disabled={busy} className="space-y-4 min-w-0 text-sm">
+ <div className="flex items-center flex-wrap gap-3"><h2 className="font-imperial text-xl text-[#efd49a]">Pacta et Proditio</h2><button className={btn160+' ml-auto'} onClick={()=>send()}>Aggiorna diplomazia</button></div>
+ {(busy||message)&&<p role="status" className="sticky top-1 z-10 bg-[#151920] text-amber-200 p-2">{busy?'Sincronizzazione…':message}</p>}
+ <div className="grid gap-4 lg:grid-cols-12 items-start">
+ <div className={card160+' lg:col-span-4'}>
+ <h3 className={heading160}>Cancelleria dinastica</h3>
+ {acting&&other?<>
+ {gm?<label>Firma per<select className={field160} value={acting} onChange={ev=>{pick(ev.target.value);choose('')}}>{options(houses)}</select></label>:<House171 data={data} id={acting}/>}
+ <label>Controparte<select className={field160} value={other} onChange={ev=>choose(ev.target.value)}>{options(others)}</select></label>
+ <label>Relazione<select className={field160} value={type} onChange={ev=>kind(ev.target.value)}>{Object.entries(types190).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+ {!solo&&<label className="flex gap-2 items-center"><input type="checkbox" checked={secret} onChange={ev=>hide(ev.target.checked)}/>Patto segreto</label>}
+ <p className="text-xs text-gray-400">{solo?'Dichiarazione pubblica immediata e unilaterale.':secret?'Visibile solo alle parti e al GM, anche dopo la rottura.':'Proposta privata. Alla ratifica apparirà nelle due Wiki pubbliche.'}</p>
+ <label className="block">{solo?'Motivazione':'Clausole'}<textarea rows={5} maxLength={3000} className={field160} value={terms} onChange={ev=>write(ev.target.value)}/></label>
+ <button className={gold160} disabled={!terms.trim()||!list} onClick={offer}>{solo?'Pubblica dichiarazione':'Invia proposta'}</button>
+ </>:<p>Servono due dinastie e una firma autorizzata.</p>}
+ <p className="text-xs text-gray-400">Gli accordi hanno valore narrativo. Movimenti, sensori e ingaggi seguono le regole della campagna. Il GM può attestare un tradimento.</p>
+ </div>
+ <div className="min-w-0 space-y-3 lg:col-span-8">
+ <select aria-label="Filtra per dinastia" className={field160} value={only} onChange={ev=>filter(ev.target.value)}><option value="">Tutte le dinastie</option>{options(houses)}</select>
+ <div className="flex flex-wrap gap-2">{Object.entries({all:'Tutti',pending:'Proposte',active:'In vigore',past:'Archivio'}).map(([k,v])=><button key={k} className={tab===k?gold160:btn160} onClick={()=>show(k)}>{v} · {groups[k].length}</button>)}</div>
+ {list&&!groups[tab].length&&<p className={card160}>Nessun atto visibile con questi filtri.</p>}
+ {groups[tab].map(r=><Card190 key={r.version} {...{r,data,onNavigate,gm,send}} mine={session.dynastyId}/>)}
+ </div></div></fieldset>
+}
+export function side190(b,d){
+ const r=b.resolution;
+ if(Array.isArray(r?.sideA)||Array.isArray(r?.sideB))return r.sideA?.includes(d.id)?'A':r.sideB?.includes(d.id)?'B':null;
+ const exact=v=>typeof v==='string'&&v.split(' + ').some(s=>s.trim().toLowerCase()===d.name.trim().toLowerCase());
+ return exact(b.belligerentA)?'A':exact(b.belligerentB)?'B':null;
+}
+function Wiki190({dynasty,data,onNavigate}){
+ const {list,busy,message,send}=usePacts190();
+ const pacts=(list||[]).filter(r=>[r.a,r.b].includes(dynasty.id)&&['active','broken','betrayed'].includes(r.status));
+ const battles=data.battles.filter(b=>side190(b,dynasty));
+ const sites=data.nodes.filter(n=>n.subUnits?.some(u=>u.controllerId===dynasty.id));
+ return <div className="space-y-2 my-4 text-sm">
+ <details className={card160}><summary className="cursor-pointer text-[#efd49a]">Presidi territoriali · {sites.length}</summary>
+ {sites.map(n=><div key={n.id}><button className="underline" onClick={()=>onNavigate({type:'node',id:n.id})}>{n.name}</button> · {n.subUnits.filter(u=>u.controllerId===dynasty.id).map(u=>u.name).join(', ')}</div>)}
+ {!sites.length&&<p>Nessun presidio.</p>}</details>
+ <details className={card160}><summary className="cursor-pointer text-[#efd49a]">Relazioni diplomatiche e giuramenti · {list?pacts.length:'—'}</summary>
+ <button className={btn160} disabled={busy} onClick={()=>send()}>Aggiorna relazioni</button>
+ {message&&<p>{message}</p>}{list&&!pacts.length&&<p>Nessun trattato o dichiarazione visibile.</p>}
+ {pacts.map(r=><article key={r.id} className="border-t border-gray-700 pt-3 space-y-2"><Record190 {...{r,data,onNavigate}}/></article>)}</details>
+ <details className={card160}><summary className="cursor-pointer text-[#efd49a]">Campagne e battaglie · {battles.length}</summary>
+ {battles.map(b=>{
+ const side=side190(b,dynasty),code=b.resolution?.outcomeKey;
+ return <div key={b.id} className="border-t border-gray-700 py-2"><button className="text-[#efd49a] underline text-left" onClick={()=>onNavigate({type:'battle',id:b.id})}>{b.title}</button>
+ <p className="text-xs mt-1">{b.date} · Lato {side} · {code==='draw'?'Pareggio':/^(decisive|marginal)_[ab]$/.test(code)?(code.endsWith(side.toLowerCase())?'Vittoria':'Sconfitta')+(code.startsWith('decisive')?' decisiva':' marginale'):b.outcome}</p>
+ <p className="text-xs text-gray-400">{b.belligerentA} contro {b.belligerentB}</p></div>
+ })}{!battles.length&&<p>Nessuna battaglia registrata.</p>}</details>
+ </div>
+}
+
 function WikiSection({
   data,
   setData,
@@ -3331,7 +3469,7 @@ function WikiSection({
 
   const handleDeleteCurrentDynasty = () => {
     if (role !== 'admin' || !dynasty) return;
-    if(!window.confirm('Eliminare la dinastia, rimuovere i suoi effettivi e liberare i territori?'))return;
+    if(!window.confirm('Eliminare la dinastia, rimuovere i suoi effettivi, ritirare i suoi atti diplomatici dalle Wiki e liberare i territori?'))return;
     const targetId = dynasty.id;
     setData((prev) => ({
       ...prev,
@@ -3474,6 +3612,7 @@ function WikiSection({
               ) : (
                 <>
                   <div className="text-sm text-[#D8D1C4] leading-relaxed"><WikiText text={dynasty.overview} entities={allEntities} onNavigate={onNavigate} /></div>
+                  <Wiki190 key={JSON.stringify([session?.userId,role,session?.dynastyId,dynasty.id])} {...{dynasty,data,onNavigate}}/>
                   <Chronicle key={dynasty.id} sections={dynasty.sections||[]} entities={allEntities} onNavigate={onNavigate}/>
                 </>
               )}
