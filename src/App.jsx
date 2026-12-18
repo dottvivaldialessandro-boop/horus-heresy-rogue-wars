@@ -110,7 +110,9 @@ const SUBFACTION_CATEGORIES = [
   'Shattered Legions',
   'Questoris Familia / Imperial Knights',
   'Legio Custodes / Talons of the Emperor',
-  'Altro / Forza Domestica'
+  'Altro / Forza Domestica',
+  'Altro / Rogue Trader Militant',
+  'Altro / Culto della Morte'
 ];
 
 const EMBLEM_LIBRARY = [
@@ -1128,9 +1130,10 @@ function WikiText({ text, entities, onNavigate }) {
   }, [entities]);
 
   if (!safeText) return null;
-  if (!regex) return <span>{safeText}</span>;
+  const linked = value => {
+  if (!regex) return value;
 
-  const parts = safeText.split(regex);
+  const parts = value.split(regex);
   return (
     <span>
       {parts.map((part, idx) => {
@@ -1152,6 +1155,59 @@ function WikiText({ text, entities, onNavigate }) {
       })}
     </span>
   );
+  };
+  return <span>{safeText.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g).map((token,i)=>{
+    if(i%2===0) return <React.Fragment key={i}>{linked(token)}</React.Fragment>;
+    return token.startsWith('**') ? <strong key={i}>{linked(token.slice(2,-2))}</strong>
+      : <em key={i}>{linked(token.slice(1,-1))}</em>;
+  })}</span>;
+}
+
+function wikiChapters(sections) {
+  const chapters=[];
+  for(const section of sections){
+    let title=section.title, lines=[];
+    function flush(){
+      const content=lines.join('\n').trim();
+      if(content || (title && title!=='I. Cronache Dinastiche')) chapters.push({title,content});
+      lines=[];
+    }
+    for(const line of String(section.content||'').split(/\r?\n/)){
+      const heading=line.match(/^#\s+(.+)/);
+      if(heading){flush();title=heading[1].trim()}
+      else lines.push(line);
+    }
+    flush();
+  }
+  return chapters;
+}
+
+function Chronicle({sections,entities,onNavigate}){
+  const chapters=useMemo(()=>wikiChapters(sections),[sections]);
+  const root=useRef(null);
+  if(!chapters.length)return null;
+  function expand(open){root.current.querySelectorAll('details').forEach(el=>{el.open=open})}
+  return <div ref={root} className="space-y-3 min-w-0 break-words">
+    <div className="flex flex-wrap gap-3 text-xs text-[#E6C987] items-center">
+      <select aria-label="Indice della Wiki" className="min-w-0 max-w-full flex-1 bg-[#101318] border border-[#C5A059]/30 p-2 rounded" value="" onChange={e=>{
+        if(!e.target.value)return;
+        const el=root.current.children[Number(e.target.value)+1];
+        el.open=true;
+        el.querySelector('summary')?.focus({preventScroll:true});
+        el.scrollIntoView({block:'start'});
+      }}>
+        <option value="">Indice della Wiki</option>
+        {chapters.map((c,i)=><option key={i} value={i}>{c.title}</option>)}
+      </select>
+      <button type="button" onClick={()=>expand(true)}>Apri tutto</button>
+      <button type="button" onClick={()=>expand(false)}>Chiudi tutto</button>
+    </div>
+    {chapters.map((c,i)=>c.content?
+      <details className="scroll-mt-32" key={i} open>
+        <summary className="cursor-pointer font-imperial text-lg text-[#E6C987] border-b border-[#C5A059]/20 pb-1 mb-2">{c.title}</summary>
+        <WikiRichBlocks content={c.content} entities={entities} onNavigate={onNavigate}/>
+      </details>:<h2 key={i} className="scroll-mt-32 font-imperial text-xl text-[#F3DFB1] pt-3">{c.title}</h2>)}
+  </div>
 }
 
 const shipClassRegex = /^(?:incrociatore(?:\s+pesante|\s+d'assalto|\s+da\s+battaglia)?|fregata|cacciatorpediniere|trasporto|corazzata|vanguardia|nave\s+di\s+linea)/i;
@@ -2059,6 +2115,7 @@ function WikiSection({
       motto: dynasty.motto || '',
       heraldry: dynasty.heraldry || '',
       overview: dynasty.overview || '',
+      subfactions: dynasty.subfactions.map(sf=>({...sf})),
       sections: JSON.parse(JSON.stringify(dynasty.sections || []))
     });
     setIsEditingWiki(true);
@@ -2081,6 +2138,7 @@ function WikiSection({
               motto: editForm.motto.trim(),
               heraldry: editForm.heraldry.trim(),
               overview: editForm.overview,
+              subfactions: editForm.subfactions,
               sections: editForm.sections.filter((s) => s.title.trim() || s.content.trim())
             }
           : d
@@ -2196,6 +2254,21 @@ function WikiSection({
                     <input value={editForm.flagship} onChange={(e) => setEditForm((p) => ({ ...p, flagship: e.target.value }))} placeholder="Ammiraglia" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
                     <input value={editForm.motto} onChange={(e) => setEditForm((p) => ({ ...p, motto: e.target.value }))} placeholder="Motto" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
                   </div>
+                  <details>
+                    <summary className="cursor-pointer text-[#E6C987]">Categorie ed emblemi delle sottofazioni</summary>
+                    {editForm.subfactions.map(sf=>{
+                      const change=patch=>setEditForm(prev=>({...prev,subfactions:prev.subfactions.map(x=>x.id===sf.id?{...x,...patch}:x)}));
+                      return <div className="grid gap-2 my-3" key={sf.id}>
+                        <span>{sf.name}</span>
+                        <select aria-label={'Categoria '+sf.name} className="min-w-0 p-2 bg-[#101318]" value={sf.category} onChange={e=>change({category:e.target.value})}>
+                          {[...new Set([sf.category,...SUBFACTION_CATEGORIES])].map(cat=><option key={cat}>{cat}</option>)}
+                        </select>
+                        <select aria-label={'Emblema '+sf.name} className="min-w-0 p-2 bg-[#101318]" value={sf.emblemId} onChange={e=>change({emblemId:e.target.value})}>
+                          {EMBLEM_LIBRARY.map(em=><option key={em.id} value={em.id}>{em.label}</option>)}
+                        </select>
+                      </div>
+                    })}
+                  </details>
                   <input value={editForm.heraldry} onChange={(e) => setEditForm((p) => ({ ...p, heraldry: e.target.value }))} placeholder="Descrizione araldica" className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
                   <div>
                     <label className="block text-[#C5A059] mb-1">Panoramica</label>
@@ -2221,12 +2294,7 @@ function WikiSection({
               ) : (
                 <>
                   <div className="text-sm text-[#D8D1C4] leading-relaxed"><WikiText text={dynasty.overview} entities={allEntities} onNavigate={onNavigate} /></div>
-                  {(dynasty.sections || []).map((sec, idx) => (
-                    <div key={idx} className="space-y-2">
-                      <h3 className="font-imperial text-lg text-[#E6C987] border-b border-[#C5A059]/20 pb-1">{sec.title}</h3>
-                      <WikiRichBlocks content={sec.content} entities={allEntities} onNavigate={onNavigate} />
-                    </div>
-                  ))}
+                  <Chronicle key={dynasty.id} sections={dynasty.sections||[]} entities={allEntities} onNavigate={onNavigate}/>
                 </>
               )}
 
@@ -2556,8 +2624,17 @@ function CharactersSection({
   const [editCharForm, setEditCharForm] = useState(null);
   const detailRef = useRef(null);
 
+  const [query,setQuery]=useState('');
+  const [formation,setFormation]=useState('all');
+  const formations=data.dynasties.filter(d=>filterDynasty==='all'||d.id===filterDynasty)
+    .flatMap(d=>d.subfactions.map(sf=>({...sf,dynasty:d.name})));
+  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const terms=normalize(query).trim().split(/\s+/);
   const filteredChars = data.characters.filter((c) => {
     const kind = c.kind || 'character';
+    if(formation==='none'?c.subfactionId:formation!=='all'&&c.subfactionId!==formation)return false;
+    const search=normalize([c.name,c.role,c.bio,formations.find(f=>f.id===c.subfactionId)?.name].join(' '));
+    if(!terms.every(t=>search.includes(t)))return false;
     if (filterKind !== 'all' && kind !== filterKind) return false;
     if (filterDynasty !== 'all' && c.dynastyId !== filterDynasty) return false;
     if (filterStatus !== 'all' && c.status !== filterStatus) return false;
@@ -2592,7 +2669,7 @@ function CharactersSection({
       ...prev,
       characters: prev.characters.map((c) =>
         c.id === char.id
-          ? { ...c, name: editCharForm.name.trim(), role: editCharForm.role.trim() || c.role, bio: editCharForm.bio }
+          ? { ...c, name: editCharForm.name.trim(), role: editCharForm.role.trim() || c.role, bio: editCharForm.bio, subfactionId:editCharForm.subfactionId||null }
           : c
       )
     }));
@@ -2688,7 +2765,7 @@ function CharactersSection({
           ))}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <select value={filterDynasty} onChange={(e) => setFilterDynasty(e.target.value)} className="bg-[#14171E] border border-[#C5A059]/25 rounded px-2 py-1.5 text-xs text-[#E6E0D4]">
+          <select value={filterDynasty} onChange={(e) => {setFormation("all");setFilterDynasty(e.target.value)}} className="bg-[#14171E] border border-[#C5A059]/25 rounded px-2 py-1.5 text-xs text-[#E6E0D4]">
             <option value="all">Tutte le Dinastie</option>
             {data.dynasties.map((d) => (<option key={d.id} value={d.id}>{d.name}</option>))}
           </select>
@@ -2697,6 +2774,17 @@ function CharactersSection({
             {CHARACTER_STATUSES.map((s) => (<option key={s} value={s}>{s}</option>))}
           </select>
         </div>
+        <input type="search" aria-label="Cerca in archivio" placeholder="Cerca nome, ruolo o biografia…" value={query} onChange={e=>setQuery(e.target.value)} className="w-full bg-[#101318] border border-[#C5A059]/30 rounded p-2 text-sm"/>
+        <select aria-label="Filtra sottofazione" value={formation} onChange={e=>setFormation(e.target.value)} className="w-full bg-[#14171E] border border-[#C5A059]/25 rounded p-2 text-xs">
+          <option value="all">Tutte le sottofazioni</option>
+          <option value="none">Senza sottofazione</option>
+          {formations.map(f=><option key={f.id} value={f.id}>{f.name}{filterDynasty==='all'?' · '+f.dynasty:''}</option>)}
+        </select>
+        <div className="flex justify-between text-xs text-[#E6C987]">
+          <span aria-live="polite">{filteredChars.length} di {data.characters.length} schede</span>
+          <button type="button" onClick={()=>{setFilterStatus('all');setFilterKind('all');setQuery('');setFilterDynasty('all');setFormation('all')}}>Azzera filtri</button>
+        </div>
+        {!filteredChars.length&&<p className="text-sm">Nessuna scheda corrisponde ai filtri.</p>}
         <div className="space-y-2 max-h-[240px] lg:max-h-[540px] overflow-y-auto pr-1">
           {filteredChars.map((c) => {
             const active = c.id === char?.id;
@@ -2722,6 +2810,7 @@ function CharactersSection({
                 <span className="font-mono-imp text-[10px] text-[#C5A059] uppercase tracking-widest">{char.kind === 'unit' ? 'UNITÀ NOMINATIVA' : 'PERSONAGGIO'} · {charDynasty?.name || 'Indipendente'}</span>
                 <h2 className="font-imperial text-2xl font-bold text-[#F3DFB1] mt-0.5">{char.name}</h2>
                 <p className="text-xs text-[#9CA3AF]">{char.role}</p>
+                <p className="text-xs text-[#E6C987]">{charDynasty?.subfactions.find(f=>f.id===char.subfactionId)?.name||'Senza sottofazione'}</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2729,7 +2818,7 @@ function CharactersSection({
                 <button
                   type="button"
                   onClick={() => {
-                    setEditCharForm({ name: char.name, role: char.role || '', bio: char.bio || '' });
+                    setEditCharForm({ subfactionId:char.subfactionId||"", name: char.name, role: char.role || '', bio: char.bio || '' });
                     setIsEditingChar(true);
                   }}
                   className="p-2 rounded bg-[#101318] hover:bg-[#1C2028] border border-[#C5A059]/30 text-[#E6C987]"
@@ -2762,6 +2851,10 @@ function CharactersSection({
                 <input required value={editCharForm.name} onChange={(e) => setEditCharForm((p) => ({ ...p, name: e.target.value }))} placeholder="Nome" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
                 <input value={editCharForm.role} onChange={(e) => setEditCharForm((p) => ({ ...p, role: e.target.value }))} placeholder="Ruolo / Titolo" className="bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
               </div>
+              <select aria-label="Assegna sottofazione" className="w-full bg-[#161920] p-2" value={editCharForm.subfactionId} onChange={e=>setEditCharForm({...editCharForm,subfactionId:e.target.value})}>
+                <option value="">Senza sottofazione</option>
+                {charDynasty?.subfactions.map(f=><option value={f.id} key={f.id}>{f.name}</option>)}
+              </select>
               <textarea rows={3} value={editCharForm.bio} onChange={(e) => setEditCharForm((p) => ({ ...p, bio: e.target.value }))} className="w-full bg-[#161920] border border-[#C5A059]/30 rounded px-2.5 py-1.5 text-[#E6E0D4]" />
               <div className="flex gap-2">
                 <button type="submit" className="px-4 py-2 rounded bg-[#C5A059] text-[#0F1115] font-semibold">Salva</button>
@@ -3762,9 +3855,11 @@ function validateBackup(raw){
  const dyn=new Set(raw.dynasties.map(d=>d.id));
  if(raw.nodes.some(n=>n.subUnits.some(s=>s.controllerId!=='neutral'&&!dyn.has(s.controllerId)))||raw.characters.some(c=>c.dynastyId&&!dyn.has(c.dynastyId)))throw Error('Dinastia inesistente');
 }
-export {parseStructuredPromptOutput,autoDetectSubfactionCategory,suggestEmblemId,getContactNodesForBattle,generateFreeCoordinates,normalizeRoutes,validateBackup,CLEAN_CAMPAIGN_DATA,DEMO_INITIAL_DATA};
+export {wikiChapters,mapLabel,parseStructuredPromptOutput,autoDetectSubfactionCategory,suggestEmblemId,getContactNodesForBattle,generateFreeCoordinates,normalizeRoutes,validateBackup,CLEAN_CAMPAIGN_DATA,DEMO_INITIAL_DATA};
 
 function mapLabel(name,zoom){
+  const place=name.split(',')[0].trim();
+  if(place && place.length<=18 && name.includes(',')) return place;
   if(zoom>=1.7)return name;
   const short={'Hulk "Ferrum Maledictum"':'Ferrum','Saxum Iuramenti':'Saxum','Stazione di Quarantena IV':'Quarantena IV','Cordone Gholem-Ships':'Gholem','Margine di Numinal':'Numinal'};
   return short[name] || (name.length>14?name.slice(0,11)+'…':name);
