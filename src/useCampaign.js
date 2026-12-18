@@ -38,8 +38,8 @@ export function useCampaign(initial,migrate,key){
     window.addEventListener('beforeunload',warn);
     return ()=>{epoch.current++;subscription.unsubscribe();window.removeEventListener('beforeunload',warn)};
   },[]);
-  async function save(change,force=false){
-    if(!actor.current || actor.current.userId!==session?.userId || busy.current || failed)return false;
+  async function save(change,force=false,retry=false){
+    if(!actor.current || actor.current.userId!==session?.userId || busy.current || (failed&&!retry))return false;
     const next=typeof change==='function'?change(live.current):change;
     const claim=actor.current.role==='player' && !actor.current.dynastyId ?
       next.dynasties.find(d=>!live.current.dynasties.some(old=>old.id===d.id))?.id || null:null;
@@ -63,12 +63,12 @@ export function useCampaign(initial,migrate,key){
       return true;
     }catch(err){
       if(token===epoch.current){
-        setFailed({next,force});
+        setFailed({next,force,conflict:err.message.includes('RW_CONFLICT')});
         status(err.message.includes('RW_CONFLICT')?'Conflitto · versione locale non salvata':'Non salvato · '+err.message);
       }
       return false;
     }finally{busy.current=false}
   }
-  return {data,setData:save,session,state,failed,recovery,recover,load,
+  return {data,setData:save,retrySave:()=>failed&&!failed.conflict&&save(failed.next,failed.force,true),session,state,failed,recovery,recover,load,
     login:profile=>supabase?load():identity(profile),logout:()=>identity(null)};
 }

@@ -25,11 +25,12 @@ async function callArchivistAI(task, prompt, context = {}, fallbackText = '') {
     });
     let json;
     try{json=await res.json()}catch(err){if(err.name!=='SyntaxError')throw err}
+    if(task==='diagnostic'&&res.ok&&json?.keyConfigured)return {isLiveAI:true,text:'API '+json.version+' · '+json.model+' · sessione GM valida · chiave presente. Disponibilità e quota Gemini non verificate.'};
     if(res.ok&&typeof json?.text==='string'&&json.text.trim())
       return {text:json.text.trim(),isLiveAI:true,model:json.model};
     const info=typeof json?.error==='string'?json.error.slice(0,350):
       res.status===404?'Percorso /api/archivist assente nel deployment.':'Risposta inattesa da Vercel.';
-    return {text:fallbackText,isLiveAI:false,error:(json?.code||'HTTP '+res.status)+' · '+info};
+    return {text:fallbackText,isLiveAI:false,error:(json?.code||'HTTP '+res.status)+' · '+info+(json?.attempts?' Tentativi · '+json.attempts:'')};
   }catch(err){
     return {text:fallbackText,isLiveAI:false,error:['TimeoutError','AbortError'].includes(err?.name)?
       'Timeout del browser durante la generazione.':'Connessione all’Archivista non riuscita.'};
@@ -1329,8 +1330,188 @@ function BrandLogo(){
 // ============================================================================
 // APP PRINCIPALE
 // ============================================================================
+async function vault163(op,p={}){
+ const {data,error}=await supabase.rpc('rw_stability',{op,p});
+ if(error)throw Error(error.code==='PGRST202'?'Installa lo script SQL 1.6.3.':error.message);
+ return data;
+}
+const fmt163=x=>new Date(x).toLocaleString('it-IT');
+function mediaPaths163(doc){
+ const paths=new Set(),base=import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/,'')+'/storage/v1/object/public/campaign-media/';
+ JSON.parse(doc,(_,x)=>{
+  if(typeof x==='string'&&x.startsWith(base)){
+   const path=decodeURIComponent(x.slice(base.length).split('?')[0]);
+   if(!/^[a-zA-Z0-9._/-]+$/.test(path)||path.split('/').some(s=>!s||s==='..'||s==='.'))throw Error('Percorso immagine da verificare');
+   paths.add(path);
+  }
+  return x;
+ });
+ return [...paths];
+}
+async function encode163(blob){
+ return new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=()=>fail(Error('Immagine illeggibile'));reader.readAsDataURL(blob)});
+}
+async function digest163(blob){
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
+}
+function Vault163({reload}){
+ const [board,show]=useState(null),[busy,wait]=useState(false),[message,tell]=useState(''),[label,write]=useState('');
+ const [preview,compare]=useState(null),[code,type]=useState(''),[media,include]=useState(true);
+ const bucket=supabase.storage.from('campaign-media');
+ async function execute(fn){
+  wait(true);tell('');
+  try{await fn()}catch(err){tell(err.message||'Operazione non completata. Aggiorna l’elenco.')}finally{wait(false)}
+ }
+ async function refresh(){show(await vault163('list'))}
+ useEffect(()=>{execute(refresh)},[]);
+ async function save(){
+  await vault163('save',{label});write('');await refresh();tell('Copia salvata su Supabase. Usa Scarica per conservarla anche fuori dal progetto.');
+ }
+ async function download(id){
+  const copy=await vault163('export',{id});
+  const paths=mediaPaths163(copy.document);
+  const files=[];
+  if(media)for(const path of paths){
+   tell('Immagini · '+(files.length+1)+' / '+paths.length);
+   const {data,error}=await bucket.download(path);
+   if(error)throw Error('Immagine non scaricabile · '+path+'. Puoi esportare i soli dati.');
+   files.push({path,hash:await digest163(data),data:await encode163(data)});
+  }
+  const blob=new Blob([JSON.stringify({...copy,files})],{type:'application/json'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='Rogue-Wars-163-'+id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);
+  tell('Esportazione preparata · '+files.length+' immagini incorporate. Conserva il file in un luogo riservato.');
+ }
+ async function inspect(id,file){
+  compare(null);type('');
+  let result;
+  if(file){
+   const input=JSON.parse(await file.text());
+   if(!input.id||typeof input.document!=='string'||!Array.isArray(input.files))throw Error('Scegli una copia 1.6.3 di questa campagna.');
+   result=await vault163('verify',{id:input.id,document:input.document});
+   const expected=new Set(mediaPaths163(input.document)),files=[];
+   for(const f of input.files){
+    if(!expected.delete(f.path)||!/^data:image\/(png|jpeg|webp);base64,/.test(f.data))throw Error('Allegato inatteso.');
+    const blob=await (await fetch(f.data)).blob();
+    if(blob.size>10485760||await digest163(blob)!==f.hash)throw Error('Immagine corrotta · '+f.path);
+    files.push({path:f.path,blob});
+   }
+   result.files=files;
+  }else result=await vault163('preview',{id});
+  compare(result);tell('Confronto pronto. Nessuna modifica applicata.');
+ }
+ async function restore(){
+  if(!preview||code!=='RIPRISTINA'||!window.confirm('Sostituire i dati della campagna? I giocatori dovranno ricaricare la pagina.'))return;
+  const r=await vault163('restore',{id:preview.id,guard:preview.guard,confirm:code});
+  const files=preview.files||[];compare(null);type('');
+  const issues=[];
+  for(const f of files){
+   try{
+    const {data}=await bucket.download(f.path);
+    if(data){if(await digest163(data)!==await digest163(f.blob))issues.push(f.path);continue}
+    const {error}=await bucket.upload(f.path,f.blob,{upsert:false,contentType:f.blob.type});
+    if(error)issues.push(f.path);
+   }catch{issues.push(f.path)}
+  }
+  window.alert('Dati ripristinati. Copia precedente · '+r.safety+(issues.length?'\nImmagini da verificare, nessuna sovrascrittura · '+issues.join(', '):''));
+  await reload();
+ }
+ const labels={map_nodes:'Nodi',dynasties:'Dinastie',characters:'Effettivi',battles:'Battaglie',fleets:'Flotte',engagements:'Ingaggi',ledger:'Registro',versions163:'Versioni',links:'Comandi',command_log:'Assegnazioni storiche',timeline_events:'Eventi',vox_dispatches:'Vox'};
+ return <fieldset disabled={busy} className={card160}>
+  <h3 className={heading160}>Archivio di sicurezza · 1.6.3</h3>
+  <p>La copia sul server comprende campagna, comandi, flotte, ordini, ingaggi, registri e versioni narrative. Gli account e i ruoli restano invariati. Le immagini su Storage sono collegate.</p>
+  <div className="flex flex-wrap items-center gap-2"><input maxLength={90} value={label} onChange={ev=>write(ev.target.value)} className={field160+' flex-1'} placeholder="Nome della copia"/><button className={gold160} onClick={()=>execute(save)}>Crea copia GM</button><button className={btn160} onClick={()=>execute(refresh)}>Aggiorna elenco</button></div>
+  <label className="block"><input type="checkbox" checked={media} onChange={e=>include(e.target.checked)}/> Includi nel download le immagini collegate di campaign-media</label>
+  <label className="block text-xs">Verifica file 1.6.3 con la copia sul server<input className={field160} type="file" accept=".json" onChange={e=>{const f=e.target.files[0];e.target.value='';if(f)execute(()=>inspect(null,f))}}/></label>
+  <p role="status" className="text-amber-200">{message||(busy?'Operazione in corso…':'')}</p>
+  {preview&&<div className="rounded border border-amber-600/60 p-3 space-y-2">
+   <h4 className={heading160}>Confronto · {preview.label}</h4>
+   <table className="w-full text-left text-xs"><thead><tr><th>Archivio</th><th>Ora</th><th>Copia</th></tr></thead><tbody>{Object.entries(labels).map(([k,t])=><tr key={k} className={preview.now[k]!==preview.then[k]?'text-amber-200':''}><td>{t}</td><td>{preview.now[k]}</td><td>{preview.then[k]}</td></tr>)}</tbody></table>
+   <p>Il ripristino sostituisce anche le modifiche a parità di conteggio. Crea automaticamente una copia dello stato precedente. Avvisa i giocatori prima di procedere.</p>
+   <p>Immagini allegate · {preview.files?.length||0}. Recupero separato dopo il ripristino, solo per file mancanti. Lo storico amministrativo rimane.</p>
+   <input className={field160} value={code} onChange={e=>type(e.target.value)} placeholder="Scrivi RIPRISTINA"/>
+   <div className="flex gap-2"><button className={btn160} onClick={()=>compare(null)}>Annulla confronto</button><button className={gold160} disabled={code!=='RIPRISTINA'} onClick={()=>execute(restore)}>Ripristina campagna</button></div>
+  </div>}
+  {board?.copies.length===0&&<p>Nessuna copia ancora salvata.</p>}
+  <p className="text-xs">Il confronto dei file richiede la copia originale sul server. I download contengono dati riservati e appunti del GM.</p>
+  <div className="max-h-64 overflow-auto">{board?.copies.map(c=><div key={c.id} className="border-t border-gray-700 py-2 flex gap-2 items-center flex-wrap"><div className="flex-1 min-w-40"><strong>{c.label}</strong><p className="text-xs">{fmt163(c.stamp)} · {c.counts.battles} battaglie · {c.counts.fleets} flotte</p></div><button className={btn160} onClick={()=>execute(()=>download(c.id))}>Scarica</button><button className={btn160} onClick={()=>execute(()=>inspect(c.id))}>Confronta</button></div>)}</div>
+  <details><summary className="cursor-pointer">Registro GM · ultime 60 operazioni</summary><div className="max-h-52 overflow-auto">{board?.log.map((l,i)=><p key={i} className="text-xs border-t border-gray-700 py-1">{fmt163(l.stamp)} · {l.gm} · {l.action} · {l.item}</p>)}</div></details>
+ </fieldset>
+}
+function Revision163({battle,people,setData}){
+ const [versions,list]=useState(null),[draft,edit]=useState(''),[msg,tell]=useState(''),[busy,wait]=useState(false);
+ const notes=versions?.find(v=>v.kind==='rapporto'&&v.body?.notes)?.body.notes||'';
+ async function history(){
+  wait(true);tell('');
+  try{list(await vault163('history',{item:battle.id}))}catch(err){tell(err.message)}finally{wait(false)}
+ }
+ async function generate(){
+  wait(true);tell('Archivista al lavoro…');
+  const r=await callArchivistAI('battle_chronicle','Rielabora la cronaca in 200–450 parole, senza alterare avvenimenti o attribuire azioni ai presenti per il solo fatto che compaiono nell’elenco.',{
+   titolo:battle.title,data:battle.date,esito:battle.outcome,A:battle.belligerentA,B:battle.belligerentB,
+   cronaca:(battle.summary||'').slice(0,4800),appunti:notes.slice(0,5200),presenti:people.map(c=>c.name).join(', ').slice(0,1600)
+  });
+  if(r.isLiveAI){edit(r.text);tell('Bozza da revisionare. La cronaca pubblicata è invariata.')}else tell(r.error);
+  wait(false);
+ }
+ async function apply(){
+  if(!draft.trim()||!window.confirm('Pubblicare questa versione della cronaca?'))return;
+  wait(true);
+  const ok=await setData(prev=>({...prev,battles:prev.battles.map(b=>b.id===battle.id?{...b,summary:draft.trim()}:b)}));
+  if(ok){edit('');await history();tell('Cronaca pubblicata e versione precedente conservata.')}
+  else tell('Salvataggio non confermato.');
+  wait(false);
+ }
+ return <details onToggle={ev=>{if(ev.currentTarget.open&&!versions&&!busy)history()}} className={card160}>
+  <summary className="cursor-pointer text-[#efd49a]">Archivista GM · appunti e versioni</summary>
+  <fieldset className="space-y-2 min-w-0" disabled={busy}>
+   {notes&&<p className="whitespace-pre-wrap max-h-44 overflow-auto">{notes}</p>}
+   {versions?.map(v=><details key={v.id}><summary className="cursor-pointer">{fmt163(v.stamp)} · {v.kind}</summary><p className="whitespace-pre-wrap">{v.body.text||v.body.story||v.body.notes}</p>
+   {v.body.notes&&v.body.story&&<p className="whitespace-pre-wrap text-gray-400">{v.body.notes}</p>}
+   {(v.body.text||v.body.story)&&<button className={btn160} onClick={()=>edit(v.body.text||v.body.story)}>Usa come bozza</button>}</details>)}
+   <div className="flex gap-2 flex-wrap"><button className={btn160} onClick={history}>Rileggi versioni</button><button disabled={!versions} className={btn160} onClick={generate}>Rigenera cronaca</button></div>
+   {draft&&<><textarea className={field160} rows={9} value={draft} onChange={ev=>edit(ev.target.value)}/><button className={gold160} onClick={apply}>Pubblica revisione</button> <button className={btn160} onClick={()=>edit('')}>Scarta bozza</button></>}
+  </fieldset><p role="status">{msg}</p>
+ </details>
+}
+function Progress163(){
+ const [elapsed,seconds]=useState(0);
+ useEffect(()=>{const timer=setInterval(()=>seconds(x=>x+1),1000);return ()=>clearInterval(timer)},[]);
+ return <span aria-live="polite">Archivista al lavoro · {elapsed} s</span>
+}
+function Diagnostics163(){
+ const [msg,tell]=useState(''),[busy,wait]=useState(false);
+ async function check(){
+  wait(true);
+  try{
+   const r=await callArchivistAI('diagnostic','');
+   tell(r.isLiveAI?r.text:r.error);
+  }finally{wait(false)}
+ }
+ return <div className={card160}>
+  <button className={btn160} disabled={busy} onClick={check}>{busy?'Verifica in corso…':'Diagnostica Archivista'}</button>
+  <span className="block text-xs" role="status">{msg||'Verifica la sessione e la configurazione senza generare testo.'}</span>
+ </div>
+}
+function Alerts163({go}){
+ const [counts,set]=useState(null);
+ useEffect(()=>{
+  let live=true,running=false;
+  async function check(){
+   if(document.hidden||running)return;
+   running=true;
+   try{const r=await supabase.rpc('rw_alerts163');if(live&&!r.error)set(r.data)}catch{}finally{running=false}
+  }
+  check();const id=setInterval(check,60000);
+  document.addEventListener('visibilitychange',check);window.addEventListener('rw-update',check);
+  return ()=>{live=false;clearInterval(id);document.removeEventListener('visibilitychange',check);window.removeEventListener('rw-update',check)};
+ },[]);
+ if(!counts?.total)return null;
+ return <button className="ml-3 text-[#9ad7cd] underline" onClick={go}>Ingaggi aperti {counts.total} · in verifica {counts.review} · rettifiche {counts.corrections}</button>
+}
+
 export default function App() {
-  const {data,setData,session,state,failed,recovery,recover,load,login,logout}=useCampaign(()=>{
+  const {data,setData,retrySave,session,state,failed,recovery,recover,load,login,logout}=useCampaign(()=>{
     if(isSupabaseConfigured)return {...CLEAN_CAMPAIGN_DATA,nodes:[],timelineEvents:[],voxDispatches:[]};
     try{const saved=localStorage.getItem(STORAGE_KEY);if(saved)return migrateCampaignData(JSON.parse(saved))}catch{}
     return migrateCampaignData(DEMO_INITIAL_DATA);
@@ -1342,6 +1523,7 @@ export default function App() {
       return raw ? JSON.parse(raw) : [];
     } catch { return []; }
   });
+  const [vault,openVault]=useState(false);
   const [snapshotLabel, setSnapshotLabel] = useState('');
 
   const [toast, setToast] = useState(null);
@@ -1445,7 +1627,7 @@ export default function App() {
       a.download = `rogue-wars-backup-v${SCHEMA_VERSION}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast('Backup JSON completo della campagna esportato.');
+      showToast('Copia parziale esportata. Flotte e ingaggi sono esclusi.');
     } catch { showToast('Impossibile esportare il backup.', 'error'); }
   };
 
@@ -1457,7 +1639,7 @@ export default function App() {
       try {
         const raw=JSON.parse(String(reader.result));
         validateBackup(raw);
-        if(!window.confirm('Sostituire la campagna corrente con il backup?'))return;
+        if(!window.confirm('Importazione parziale. Può modificare la mappa e i collegamenti delle flotte. Hai già creato un backup GM?'))return;
         setData(migrateCampaignData(raw),true);
         showToast('Backup importato e migrato con successo.');
       } catch (error) { showToast(error.message, 'error'); }
@@ -1489,7 +1671,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">{state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.6.3 · {state}
+        {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
       </div>
       {(state==='Salvataggio'||state==='Caricamento'||failed||recovery) &&
@@ -1503,6 +1686,7 @@ export default function App() {
             }}><h2>Nuova password</h2><input name="password" autoComplete="new-password" type="password" required minLength={8} className="text-black p-2"/><button className="block">Salva password</button></form>:
             <><p>{state}</p>{failed&&<>
               <p>La modifica è solo in memoria. Salva una copia prima di ricaricare.</p>
+              {!failed.conflict&&<button disabled={state==='Salvataggio'} className="block underline" onClick={retrySave}>Riprova il salvataggio</button>}
               <button onClick={handleExportBackup} className="underline">Esporta copia JSON</button>
               <button onClick={()=>{if(window.confirm('Scartare la copia locale e rileggere il server?'))load()}} className="ml-3 underline">Ricarica server</button>
             </>}</>}
@@ -1537,12 +1721,12 @@ export default function App() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {role === 'admin' && (
-              <div className="hidden md:flex items-center gap-1.5">
-                <button type="button" onClick={handleExportBackup} className="px-2.5 py-1.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/30 text-[11px] font-mono-imp text-[#E6C987] transition-colors">Backup</button>
-                <label className="px-2.5 py-1.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/30 text-[11px] font-mono-imp text-[#9CA3AF] hover:text-[#E6E0D4] cursor-pointer transition-colors">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button type="button" onClick={supabase?()=>openVault(true):handleExportBackup} className="px-2.5 py-1.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/30 text-[11px] font-mono-imp text-[#E6C987] transition-colors">Backup</button>
+                {!supabase&&<label className="px-2.5 py-1.5 rounded bg-[#1C2028] hover:bg-[#252B36] border border-[#C5A059]/30 text-[11px] font-mono-imp text-[#9CA3AF] hover:text-[#E6E0D4] cursor-pointer transition-colors">
                   Importa
                   <input type="file" accept="application/json" onChange={handleImportBackup} className="hidden" />
-                </label>
+                </label>}
                 <button type="button" onClick={() => setShowResetModal(true)} className="p-1.5 rounded bg-[#1C2028] hover:bg-[#8A1C1C]/30 border border-[#C5A059]/30 text-[#C5A059] transition-colors" title="Versioni, Salvataggi & Reset">
                   <RotateCcw className="w-4 h-4" />
                 </button>
@@ -1669,12 +1853,13 @@ export default function App() {
 
       {showLoginModal && <LoginModal data={data} onClose={() => setShowLoginModal(false)} onLogin={(newSession) => { login(newSession); setShowLoginModal(false); showToast(`Accesso effettuato come ${newSession.label}.`); }} />}
 
-      {showResetModal && (
+      {vault&&role==='admin'&&supabase&&<ModalWrapper wide title="Backup e ripristino GM" onClose={()=>openVault(false)}><Vault163 reload={()=>{openVault(false);load()}}/></ModalWrapper>}
+      {showResetModal && role==='admin' && (
         <ModalWrapper title="Strumenti GM — Versioni, Salvataggi & Reset" onClose={() => setShowResetModal(false)} wide>
           <div className="space-y-5 text-xs text-[#D1C9BA]">
             <div className="p-3.5 rounded-lg bg-[#101318] border border-[#C5A059]/30 space-y-2.5">
-              <div className="font-imperial text-sm text-[#E6C987] font-semibold">Salva Istantanea Leggera (Versioning)</div>
-              <p className="text-[11px] text-[#9CA3AF]">Crea un punto di ripristino della campagna attuale. Le istantanee escludono le immagini base64 locali per proteggere la quota del browser.</p>
+              <div className="font-imperial text-sm text-[#E6C987] font-semibold">Istantanea locale parziale</div>
+              <p className="text-[11px] text-[#9CA3AF]">Esclude la parte strategica. Per il ripristino usa Backup GM. Le istantanee escludono le immagini base64 locali per proteggere la quota del browser.</p>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input value={snapshotLabel} onChange={(e) => setSnapshotLabel(e.target.value)} placeholder="es. Prima dell'assalto a Vespera Tertia" className="flex-1 bg-[#161920] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" />
                 <button type="button" onClick={handleSaveSnapshot} className="px-4 py-2 rounded bg-[#C5A059] hover:bg-[#D8B467] text-[#0F1115] font-semibold shrink-0">+ Salva Versione</button>
@@ -1715,8 +1900,8 @@ export default function App() {
             </div>
 
             <div className="pt-3 border-t border-[#C5A059]/20 flex flex-wrap gap-2">
-              <button type="button" onClick={handleExportBackup} className="px-3 py-2 rounded bg-[#C5A059] text-[#0F1115] font-semibold">Esporta Backup JSON</button>
-              <label className="px-3 py-2 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[#E6C987] cursor-pointer">Importa Backup JSON<input type="file" accept="application/json" onChange={handleImportBackup} className="hidden" /></label>
+              <button type="button" onClick={handleExportBackup} className="px-3 py-2 rounded bg-[#C5A059] text-[#0F1115] font-semibold">Esporta JSON parziale</button>
+              <label className="px-3 py-2 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[#E6C987] cursor-pointer">Importa JSON parziale<input type="file" accept="application/json" onChange={handleImportBackup} className="hidden" /></label>
             </div>
           </div>
         </ModalWrapper>
@@ -2045,7 +2230,7 @@ function Case160({e,data,node,gm,name,send,user}){
  async function narrate(){
   if(story&& !window.confirm('Sostituire la bozza della cronaca?'))return;
   think(true);tell('');
-  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:name(e.a),B:name(e.b),esito:result?.text,missione:plan.mission,appunti:notes});
+  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:name(e.a),B:name(e.b),esito:result?.text,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name).join(', ').slice(0,1800),appunti:notes});
   if(r.isLiveAI)edit(r.text);else tell(r.error+' Gli appunti e la cronaca precedente restano disponibili.');
   think(false);
  }
@@ -2068,7 +2253,7 @@ function Case160({e,data,node,gm,name,send,user}){
  </fieldset>
  <fieldset disabled={locked||thinking} className="space-y-3 min-w-0">
  <label className="block">Appunti · testo o punti elenco<textarea rows={4} maxLength={6500} className={field160} value={notes} onChange={ev=>write(ev.target.value)}/></label>
- {!locked&&<button className={btn160} disabled={!notes.trim()||!result} onClick={narrate}>{thinking?'Archivista al lavoro…':'Genera cronaca con IA'}</button>}
+ {!locked&&<button className={btn160} disabled={!notes.trim()||!result} onClick={narrate}>{thinking?<Progress163/>:'Genera cronaca con IA'}</button>}
  {error&&<p role="alert">{error}</p>}
  <label className="block">Cronaca dello scontro<textarea rows={5} className={field160} maxLength={14000} value={story} onChange={ev=>edit(ev.target.value)}/></label>
  {!locked&&<><p className="text-xs">Se la cronaca è vuota saranno pubblicati gli appunti. Salva il piano prima di inviare. {storageError?'Salvataggio locale non disponibile. Copia gli appunti prima di ricaricare.':'Bozza salvata in questa scheda fino all’invio o alla chiusura.'}</p>
@@ -2093,6 +2278,7 @@ function Engagements({data,session,done}){
    const {data:next,error}=await supabase.rpc('rw_engage',{cmd,p,rev:data.revision});
    if(n!==seq.current)return;
    if(error)throw error;
+   if(cmd!=='read')window.dispatchEvent(new Event('rw-update'));
    if(['submit','cancel','confirm'].includes(cmd)){
     try{sessionStorage.removeItem(draftKey161(session.userId,p))}catch{}
    }
@@ -2235,7 +2421,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.6.2</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.6.3</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -2244,6 +2430,7 @@ function CommandBoard({data,reload}){
         {[['Flotte',fleets.length],['Richieste Warp',pending.length],['Giocatori',players.length],['Senza dinastia',players.filter(p=>!p.house).length]].map(([label,n])=>
           <div className={panel} key={label}><strong className="text-2xl font-imperial text-[#e6c987]">{n}</strong> · {label}</div>)}
       </div>
+      <Diagnostics163/>
       <BriefingDesk data={data} fleets={fleets}/>
       <div className={panel}>
         <h3 className={gold}>Salti Warp in attesa</h3>
@@ -2435,7 +2622,7 @@ function Strategy({data,session,go,reload}){
         </div>
       </article>)}
       {result?.more&&<button className={field} disabled={busy} onClick={()=>send('read',null,result.events.at(-1).seq)}>Carica voci precedenti</button>}
-      <p className="text-xs text-[#aeb6c4]">Lo storico parte dall’attivazione del registro. Posizioni, ingaggi e ordini sono conservati su Supabase separatamente dal backup JSON.</p>
+      <p className="text-xs text-[#aeb6c4]">Lo storico parte dall’attivazione del registro. Il backup GM 1.6.3 comprende posizioni, ingaggi e ordini.</p>
     </div>
   </section>;
 }
@@ -2674,7 +2861,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.6.2 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.6.3 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -3285,6 +3472,7 @@ function BattlesSection({ session,
               </>
             )}
 
+            {supabase&&role==='admin'&&!isEditingBattle&&<Revision163 key={battle.id} battle={battle} people={taggedChars} setData={setData}/>}
             {(battle.sections || []).map((s, idx) => (
               <div key={idx} className="space-y-1.5">
                 <h3 className="font-imperial text-base text-[#E6C987] border-b border-[#C5A059]/20 pb-1">{s.title}</h3>
@@ -3443,23 +3631,20 @@ function CharactersSection({
   const handleGenerateEvolution = async () => {
     if (!char) return;
     setLoadingEvo(true);
-    const battleList = charBattles.map((b) => b.title).join(', ');
-    const honorsText = (char.honors || []).map((h) => h.title).join('; ');
-    const fallbackEvo =
-      charBattles.length > 0
-        ? `Nel corso della campagna nella Coronid Prohibition Zone, ${char.name} (${char.role}) ha preso parte a ${charBattles.length} scontri documentati (${battleList}). ${honorsText ? `Segnato da: ${honorsText}. ` : ''}Attualmente registrato negli archivi come "${char.status}", rappresenta un punto di riferimento narrativo per ${charDynasty?.name || 'la propria fazione'}.`
-        : `${char.name} (${char.role}) è schierato nei ranghi di ${charDynasty?.name || 'una dinastia attiva'} con stato "${char.status}". ${honorsText ? `Onorificenze note: ${honorsText}. ` : ''}In attesa dei primi rapporti bellici ufficiali dalla Zona Proibita.`;
-
-    const { text, isLiveAI } = await callArchivistAI(
-      'character_evolution',
-      `Redigi un breve paragrafo (4-5 righe) in stile storiografico Horus Heresy sull'evoluzione narrativa di ${char.name} (${char.role}) durante la campagna.`,
-      { name: char.name, dynasty: charDynasty?.name, status: char.status, battles: battleList, honors: honorsText },
-      fallbackEvo
-    );
-
+    const context={
+      nome:char.name,ruolo:char.role,dinastia:charDynasty?.name,affiliazione:charDynasty?.affiliation,
+      formazione:charDynasty?.subfactions?.find(f=>f.id===char.subfactionId)?.name,
+      stato:char.status,biografia:char.bio?.slice(0,2000),testoPrecedente:char.evolution?.slice(0,1700),
+      onori:(char.honors||[]).slice(-10).map(h=>h.title?.slice(0,90)),
+      scontri:charBattles.slice(0,6).map(b=>({data:b.date,titolo:b.title?.slice(0,100),esito:b.outcome?.slice(0,160),estratto:b.summary?.slice(0,680)}))
+    };
+    const {text,error,isLiveAI}=await callArchivistAI('character_evolution',
+      'Redigi un profilo storico in due paragrafi brevi. Distingui la biografia di partenza dalle esperienze documentate nella campagna. Se mancano scontri, non inventare una carriera. Soggetto · '+(char.kind==='unit'?'unità':'personaggio'),context);
+    if(!isLiveAI){setLoadingEvo(false);showToast(error,'error');return}
+    if(!window.confirm(text+'\n\nPubblicare questo profilo?')){setLoadingEvo(false);return}
     setData((prev) => ({ ...prev, characters: prev.characters.map((c) => (c.id === char.id ? { ...c, evolution: text } : c)) }));
     setLoadingEvo(false);
-    showToast(isLiveAI ? 'Evoluzione narrativa aggiornata da Gemini (/api/archivist).' : 'Evoluzione aggiornata (fallback locale).');
+    showToast('Profilo aggiornato.');
   };
 
   if (!data.characters.length) {
