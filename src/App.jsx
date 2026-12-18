@@ -1818,13 +1818,147 @@ function MapNodeIconSVG({ category, color, isPreview = false }) {
   );
 }
 
-function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId, onOpenAddNode, onDeleteNode, onSelectBattle, showToast }) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
+function plotSector(nodes, width, height, zoom, pan, selectedId) {
+  const xs=nodes.map(n=>n.x), ys=nodes.map(n=>n.y);
+  const mid=(values)=>values.length?(Math.min(...values)+Math.max(...values))/2:50;
+  const span=values=>Math.max(32,Math.max(...values)-Math.min(...values));
+  const scale=Math.max(.01,Math.min((width-108)/span(xs),(height-124)/span(ys)))*zoom;
+  const cx=mid(xs),cy=mid(ys);
+  const px=x=>width/2+(x-cx+pan.x)*scale;
+  const py=y=>height/2+(y-cy+pan.y)*scale;
+  const points=nodes.map(n=>({...n,x:px(n.x),y:py(n.y)}));
+  const boxes=points.map(p=>({x:p.x,y:p.y,w:44,h:44}));
+  const labels=new Map();
+  const priority=[...points].sort((a,b)=>Number(b.id===selectedId)-Number(a.id===selectedId));
+  for(const p of priority){
+    if(p.x<0||p.y<0||p.x>width||p.y>height)continue;
+    const name=mapLabel(p.name,1);
+    const w=Math.min(width-10,Math.max(56,Math.ceil(name.length*8.6)+16));
+    const center=Math.min(width-w/2-4,Math.max(w/2+4,p.x));
+    for(const [x,y] of [[center,p.y+37],[center,p.y-37],[p.x+w/2+26,p.y],[p.x-w/2-26,p.y]]){
+      if(x<w/2||x>width-w/2||y<13||y>height-13) continue;
+      if(boxes.some(b=>Math.abs(x-b.x)<(w+b.w)/2+1&&Math.abs(y-b.y)<(24+b.h)/2+1))continue;
+      labels.set(p.id,{x,y,name,w});
+      boxes.push({x,y,w,h:24});
+      break;
+    }
+  }
+  return {points,labels,scale,cx,cy,origin:[px(50),py(50)]};
+}
 
-  const selectedNode = data.nodes.find((n) => n.id === selectedNodeId) || data.nodes[0];
+function SectorChart({nodes,selected,select,controller,tier}){
+  const [zoom,setZoom]=useState(1);
+  const [pan,setPan]=useState({x:0,y:0});
+  const [size,setSize]=useState({width:760,height:480});
+  const [local,setLocal]=useState(false);
+  useEffect(()=>{
+    setZoom(1);
+    setPan({x:0,y:0});
+  },[nodes.length]);
+  const chart=useRef(null), drag=useRef(null);
+  useEffect(()=>{
+    if(typeof ResizeObserver==='undefined'){
+      const measure=()=>{
+        const {clientWidth:width,clientHeight:height}=chart.current;
+        if(width&&height)setSize({width,height});
+      };
+      measure();
+      window.addEventListener('resize',measure);
+      return ()=>window.removeEventListener('resize',measure);
+    }
+    const observer=new ResizeObserver(([entry])=>{
+      const {width,height}=entry.contentRect;
+      if(width&&height)setSize({width,height});
+    });
+    observer.observe(chart.current);
+    return ()=>observer.disconnect();
+  },[]);
+  const {width,height}=size;
+  const {points,labels,scale,cx,cy,origin}=plotSector(nodes,width,height,zoom,pan,selected?.id);
+  const byId=new Map(points.map(n=>[n.id,n]));
+  const symbolScale=Math.max(.48,Math.min(1,scale/3.2));
+  const focus=node=>{
+    if(!node)return;
+    select(node.id);
+    setPan({x:cx-node.x,y:cy-node.y});
+  };
+  const button='rounded border border-[#C5A059]/30 p-2 text-[#E6C987] hover:bg-[#292a2d] disabled:opacity-40';
+  return <>
+    <div className="flex flex-wrap gap-2 items-center px-3 py-2 bg-[#10141b] text-xs border-b border-[#C5A059]/20">
+      <select aria-label="Vai al nodo" className="min-w-0 flex-1 bg-[#181d25] text-[#eee1c5] rounded p-2 border border-[#C5A059]/30" value={selected?.id||''} onChange={e=>focus(nodes.find(n=>n.id===e.target.value))}>
+        {nodes.map(n=><option key={n.id} value={n.id}>{n.name}</option>)}
+      </select>
+      <button type="button" className={button} aria-pressed={local} onClick={()=>setLocal(!local)}>{local?'Mostra tutte le rotte':'Solo rotte dirette'}</button>
+      <div className="flex items-center gap-1">
+        <button type="button" className={button} title="Zoom Out" disabled={zoom<=.5} onClick={()=>setZoom(z=>Math.max(.5,z-.25))}><ZoomOut className="w-4 h-4"/></button>
+        <span className="text-[#d6c6a2] text-center font-mono w-10">{Math.round(zoom*100)}%</span>
+        <button type="button" className={button} title="Zoom In" disabled={zoom>=5} onClick={()=>setZoom(z=>Math.min(5,z+.25))}><ZoomIn className="w-4 h-4"/></button>
+        <button type="button" className={button} title="Centra Mappa" onClick={()=>{setZoom(1);setPan({x:0,y:0})}}><Maximize2 className="w-4 h-4"/></button>
+      </div>
+    </div>
+    <svg ref={chart} aria-label="Mappa delle rotte stellari" className="w-full h-[365px] sm:h-[500px] touch-none select-none cursor-grab active:cursor-grabbing"
+      style={{background:'radial-gradient(ellipse at 29% 42%,#182c37 0%,transparent 55%),radial-gradient(ellipse at 84% 85%,#291d29,transparent 58%),#080e18'}}
+      onPointerDown={e=>{
+        if(!e.isPrimary||e.button!==0||e.target.closest('[role="button"]'))return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current={x:e.clientX,y:e.clientY,pan,id:e.pointerId};
+      }}
+      onPointerMove={e=>{
+        const d=drag.current;
+        if(d?.id===e.pointerId)setPan({x:d.pan.x+(e.clientX-d.x)/scale,y:d.pan.y+(e.clientY-d.y)/scale});
+      }}
+      onLostPointerCapture={e=>{if(drag.current?.id===e.pointerId)drag.current=null}}>
+      <defs>
+        <pattern id="cpz-stars" width="317" height="271" patternUnits="userSpaceOnUse">
+          {Array.from({length:104},(_,i)=><circle key={i} cx={(i*137.74+i*i*3.4)%317} cy={(i*57.31+i*i*1.12)%271} r={i%17===0?1.1:.6} fill={i%4?'#dcecff':'#ffdcac'} opacity={.16+(i%7)*.09}/>)}
+        </pattern>
+        <pattern id="cpz-grid" width="48" height="48" x={origin[0]%48} y={origin[1]%48} patternUnits="userSpaceOnUse">
+          <path d="M48 0H0V48" stroke="#9fc6dc" opacity=".14" fill="none"/>
+        </pattern>
+        <radialGradient id="cpz-halo"><stop stopColor="#e9b65a" stopOpacity=".35"/><stop offset="1" stopColor="#e9b65a" stopOpacity="0"/></radialGradient>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#cpz-stars)"/>
+      <rect width="100%" height="100%" fill="url(#cpz-grid)"/>
+      {[26,42,...(tier>=2?[58]:[])].map(r=><circle key={r} cx={origin[0]} cy={origin[1]} r={r*scale} fill="none" stroke={r===42?'#cf6250':'#b89b6a'} opacity={r===42 ? .45 : .22} strokeDasharray={r===42?'9 6':'3 5'}/>)}
+      {points.map(a=>a.connections.map(id=>{
+        const b=byId.get(id);
+        const direct=a.id===selected?.id||id===selected?.id;
+        if(!b||a.id>=id||(local&&!direct))return null;
+        return <line key={a.id+'-'+id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={direct?'#f4cb7c':'#9db5c6'} strokeWidth={direct?2:1.3} opacity={direct ? .94 : .57} strokeDasharray={direct?'none':'6 5'}/>;
+      }))}
+      {[...points].sort((a,b)=>Number(a.id===selected?.id)-Number(b.id===selected?.id)).map(p=>{
+        const active=p.id===selected?.id, label=labels.get(p.id);
+        const ctrl=controller(p);
+        return <g key={p.id} role="button" aria-label={p.name} aria-pressed={active} tabIndex={0} className="cursor-pointer"
+          onClick={()=>select(p.id)} onKeyDown={e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();focus(nodes.find(n=>n.id===p.id))}}}>
+          <title>{p.name} · {ctrl.label}</title>
+          <g transform={`translate(${p.x},${p.y}) scale(${symbolScale})`}>
+            {active&&<circle r="50" fill="url(#cpz-halo)" pointerEvents="none"/>}
+            <circle r="21" fill="#0c121c" stroke={active?'#ffdb8d':'#637283'} strokeWidth={active?2:1}/>
+            {active&&<circle r="24" fill="none" stroke="#ffdb8d" strokeDasharray="9 3"/>}
+            <g transform="scale(1.43)"><MapNodeIconSVG category={p.nodeCategory} color={ctrl.color==='#9CA3AF'?'#c6d4df':ctrl.color} isPreview/></g>
+          </g>
+          {label&&<g transform={`translate(${label.x},${label.y})`}>
+            <rect x={-label.w/2} y="-11" width={label.w} height="22" rx="4" fill="#0b1019" fillOpacity=".95" stroke={active?'#bf9753':'#344153'}/>
+            <text textAnchor="middle" y="5" fill={active?'#ffe4a9':'#e6e9ea'} fontSize="14" fontFamily="Georgia,serif" fontWeight={active?700:500}>{label.name}</text>
+          </g>}
+        </g>
+      })}
+    </svg>
+    <div className="bg-[#111823] px-3 py-2 flex flex-wrap gap-2 items-center text-xs text-[#e2c587]">
+      <button type="button" onClick={()=>focus(selected)} className={button} title="Centra il nodo selezionato">Centra {selected&&mapLabel(selected.name,1)}</button>
+      <span>Rotte dirette ({selected?.connections.length||0})</span>
+      {selected?.connections.map(id=>{
+        const n=nodes.find(x=>x.id===id);
+        return n&&<button type="button" title={n.name} key={id} onClick={()=>focus(n)} className="text-[#e7e1d3] underline underline-offset-4 py-1 px-1 hover:text-white">{mapLabel(n.name,1)}</button>
+      })}
+    </div>
+  </>;
+}
+
+function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId, onOpenAddNode, onDeleteNode, onSelectBattle, showToast }) {
+  const nodes=useMemo(()=>normalizeRoutes(data.nodes),[data.nodes]);
+  const selectedNode=nodes.find(n=>n.id===selectedNodeId)||nodes[0];
   const nodeBattles = data.battles.filter((b) => b.nodeId === selectedNode?.id);
 
   const getNodeController = (node) => {
@@ -1918,19 +2052,13 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
     showToast('Controllo sub-unità aggiornato.');
   };
 
-  const baseSpan=Math.max(100,...data.nodes.flatMap(n=>[Math.abs(n.x-50)*2+22,Math.abs(n.y-50)*2+22]));
-  const vbW = baseSpan / zoom;
-  const vbH = baseSpan / zoom;
-  const vbX = 50 - vbW / 2 - pan.x;
-  const vbY = 50 - vbH / 2 - pan.y;
-
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-8 bg-[#12151B] border border-[#C5A059]/30 rounded-lg overflow-hidden flex flex-col">
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.3.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -1940,49 +2068,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
           )}
         </div>
 
-        <div className="sm:hidden p-2.5 bg-[#0F1218] border-b border-[#C5A059]/20 flex items-center gap-2">
-          <span className="font-mono-imp text-[10px] text-[#C5A059] uppercase shrink-0">Nodo:</span>
-          <select value={selectedNode?.id || ''} onChange={(e) => setSelectedNodeId(e.target.value)} className="min-w-0 flex-1 bg-[#161920] border border-[#C5A059]/30 rounded px-2 py-1.5 text-xs text-[#E6E0D4]">
-            {data.nodes.map((n) => (<option key={n.id} value={n.id}>{n.name} ({n.type})</option>))}
-          </select>
-        </div>
-
-        <div
-          className={`relative flex-1 min-h-[340px] sm:min-h-[500px] cogitator-grid select-none overflow-hidden ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-          onPointerDown={(e) => { setIsDragging(true); dragStart.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y }; }}
-          onPointerMove={(e) => { if (!isDragging) return; setPan({ x: dragStart.current.panX + (e.clientX - dragStart.current.x) / 4 / zoom, y: dragStart.current.panY + (e.clientY - dragStart.current.y) / 4 / zoom }); }}
-          onPointerUp={() => setIsDragging(false)}
-          onPointerLeave={() => setIsDragging(false)}
-        >
-          <div className="absolute top-3 right-3 z-10 flex flex-col gap-1 bg-[#12151B]/90 border border-[#C5A059]/35 rounded p-1 backdrop-blur-sm">
-            <button type="button" onClick={() => setZoom((z) => Math.min(2.4, Number((z + 0.25).toFixed(2))))} className="p-1.5 text-[#E6C987] hover:bg-[#1C2028] rounded" title="Zoom In"><ZoomIn className="w-4 h-4" /></button>
-            <button type="button" onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.25).toFixed(2))))} className="p-1.5 text-[#E6C987] hover:bg-[#1C2028] rounded" title="Zoom Out"><ZoomOut className="w-4 h-4" /></button>
-            <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} className="p-1.5 text-[#9CA3AF] hover:text-[#E6C987] hover:bg-[#1C2028] rounded" title="Centra Mappa"><Maximize2 className="w-4 h-4" /></button>
-          </div>
-
-          <svg viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`} preserveAspectRatio="xMidYMid meet" className="w-full h-[340px] sm:h-[500px] touch-none">
-            <circle cx="50" cy="50" r="26" fill="none" stroke="#C5A059" strokeOpacity="0.16" strokeWidth="0.3" />
-            <circle cx="50" cy="50" r="42" fill="none" stroke="#8A1C1C" strokeOpacity="0.45" strokeWidth="0.45" strokeDasharray="2 1.5" />
-            {data.mapTier >= 2 && <circle cx="50" cy="50" r="58" fill="none" stroke="#C5A059" strokeOpacity="0.22" strokeWidth="0.35" strokeDasharray="1.5 2" />}
-            {data.nodes.map((node) => (node.connections || []).map((targetId) => {
-              const target = data.nodes.find((n) => n.id === targetId);
-              if (!target || node.id > target.id) return null;
-              return <line key={`${node.id}-${target.id}`} x1={node.x} y1={node.y} x2={target.x} y2={target.y} stroke="#C5A059" strokeOpacity="0.35" strokeWidth="0.4" strokeDasharray="1.4 1.2" />;
-            }))}
-            {data.nodes.map((node) => {
-              const ctrl = getNodeController(node);
-              const isSelected = node.id === selectedNode?.id;
-              return (
-                <g key={node.id} transform={`translate(${node.x}, ${node.y})`} onClick={(e) => { e.stopPropagation(); setSelectedNodeId(node.id); }} className="cursor-pointer">
-                  {isSelected && <circle cx="0" cy="0" r="5.6" fill="none" stroke="#E6C987" strokeWidth="0.5" strokeDasharray="1.5 1" />}
-                  <MapNodeIconSVG category={node.nodeCategory} color={ctrl.color} />
-                  <title>{node.name}</title>
-                  <text y="6.8" textAnchor="middle"  fill={isSelected ? '#FFF3D1' : '#D1C9BA'} fontSize="2.7" fontWeight={isSelected ? '700' : '500'} style={{ fontFamily: 'Georgia, serif', pointerEvents: 'none' }}>{mapLabel(node.name,zoom)}</text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
+        <SectorChart nodes={nodes} selected={selectedNode} select={setSelectedNodeId} controller={getNodeController} tier={data.mapTier}/>
 
         <div className="px-4 py-3 bg-[#0F1218] border-t border-[#C5A059]/20 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-imp">
