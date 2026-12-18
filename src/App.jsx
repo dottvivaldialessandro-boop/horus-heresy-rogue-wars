@@ -1512,11 +1512,16 @@ function Alerts163({go}){
 }
 
 export default function App() {
+  const [generation,reset]=useState(0);
+  return <CampaignSession key={generation} resetSession={()=>reset(n=>n+1)}/>;
+}
+
+function CampaignSession({resetSession}) {
   const {data,setData,retrySave,session,state,failed,recovery,recover,load,login,logout}=useCampaign(()=>{
     if(isSupabaseConfigured)return {...CLEAN_CAMPAIGN_DATA,nodes:[],timelineEvents:[],voxDispatches:[]};
     try{const saved=localStorage.getItem(STORAGE_KEY);if(saved)return migrateCampaignData(JSON.parse(saved))}catch{}
     return migrateCampaignData(DEMO_INITIAL_DATA);
-  },migrateCampaignData,STORAGE_KEY);
+  },migrateCampaignData,STORAGE_KEY,resetSession);
 
   const [snapshots, setSnapshots] = useState(() => {
     try {
@@ -1595,6 +1600,7 @@ export default function App() {
   const handleLogout = async () => {
     try{await signOutUser()}catch(error){showToast(error.message,'error');return}
     logout();
+    setActiveTab("map");
 
     showToast('Disconnesso. Modalità Visitatore Pubblico (sola lettura).', 'info');
   };
@@ -1674,7 +1680,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.15.0 · {state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 2.0.0-rc.1 · {state}
+        {supabase&&isLoggedIn&&state==='Sincronizzato'&&<button className="ml-3 underline" onClick={()=>{if(window.confirm('Ricaricare la campagna? Le modifiche non salvate nei moduli andranno perse.'))window.location.reload()}}>Ricarica campagna</button>}
         {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
       </div>
@@ -2590,7 +2597,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.15.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 2.0.0-rc.1</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -3134,7 +3141,7 @@ function StarMapSection({ session,onEngage,data, setData, role:actualRole, selec
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.15.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 2.0.0-rc.1 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">

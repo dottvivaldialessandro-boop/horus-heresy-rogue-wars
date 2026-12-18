@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {supabase,getCurrentUserProfile,loadCampaignFromSupabase,syncCampaignToSupabase} from './supabaseClient';
 
-export function useCampaign(initial,migrate,key){
+export function useCampaign(initial,migrate,key,resetSession){
   const [data,render]=useState(initial);
   const [session,setSession]=useState(null);
   const [state,status]=useState(supabase?'Caricamento':'Locale');
@@ -30,9 +30,20 @@ export function useCampaign(initial,migrate,key){
   useEffect(()=>{
     if(!supabase)return;
     load();
-    const {data:{subscription}}=supabase.auth.onAuthStateChange(event=>{
+    let account;
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,auth)=>{
+      const next=auth?.user?.id;
+      const previous=account || actor.current?.userId;
+      account=next;
+      // Retire outstanding callbacks and discard all form state across account boundaries.
+      if(event==='SIGNED_OUT' || (previous && next && previous!==next)){
+        epoch.current++;
+        actor.current=null;
+        resetSession();
+        return;
+      }
       if(event==='PASSWORD_RECOVERY')recover(true);
-      if(event==='SIGNED_OUT'){epoch.current++;identity(null);status('Disconnesso')}
+
     });
     const warn=e=>{if(busy.current || live.current!==confirmed.current && actor.current){e.preventDefault();e.returnValue=''}};
     window.addEventListener('beforeunload',warn);
