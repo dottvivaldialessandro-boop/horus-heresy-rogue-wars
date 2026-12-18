@@ -1449,7 +1449,7 @@ function Revision163({battle,people,setData}){
   wait(true);tell('Archivista al lavoro…');
   const r=await callArchivistAI('battle_chronicle','Rielabora la cronaca in 200–450 parole, trattando A e B come avversari e omettendo attribuzioni contraddittorie, senza alterare avvenimenti o attribuire azioni ai presenti per il solo fatto che compaiono nell’elenco.',{
    titolo:battle.title,data:battle.date,settore:battle.subUnitName,esito:battle.outcome,A:battle.belligerentA,B:battle.belligerentB,
-   cronaca:(battle.summary||'').slice(0,4800),appunti:notes.slice(0,5200),presenti:people.map(c=>c.name+' · '+(battle.resolution?.sideA?.includes(c.dynastyId)?'A':battle.resolution?.sideB?.includes(c.dynastyId)?'B':'lato ignoto')).join(', ').slice(0,1600)
+   esitoCodificato:battle.resolution?.outcomeKey,appunti:notes.slice(0,6500),presenti:people.map(c=>c.name+' · '+(battle.resolution?.sideA?.includes(c.dynastyId)?'A':battle.resolution?.sideB?.includes(c.dynastyId)?'B':'lato ignoto')).join(', ').slice(0,1600)
   });
   if(r.isLiveAI){edit(r.text);tell('Bozza da revisionare. La cronaca pubblicata è invariata.')}else tell(r.error);
   wait(false);
@@ -1465,6 +1465,7 @@ function Revision163({battle,people,setData}){
  return <details onToggle={ev=>{if(ev.currentTarget.open&&!versions&&!busy)history()}} className={card160}>
   <summary className="cursor-pointer text-[#efd49a]">Archivista GM · appunti e versioni</summary>
   <fieldset className="space-y-2 min-w-0" disabled={busy}>
+   <p className="text-xs text-gray-400">La rigenerazione usa gli atti e gli appunti originali. Se mancano appunti, la cronaca sarà breve. Puoi usare una versione come bozza manuale.</p>
    {notes&&<p className="whitespace-pre-wrap max-h-44 overflow-auto">{notes}</p>}
    {versions?.map(v=><details key={v.id}><summary className="cursor-pointer">{fmt163(v.stamp)} · {v.kind}</summary><p className="whitespace-pre-wrap">{v.body.text||v.body.story||v.body.notes}</p>
    {v.body.notes&&v.body.story&&<p className="whitespace-pre-wrap text-gray-400">{v.body.notes}</p>}
@@ -1667,12 +1668,13 @@ export default function App() {
     { id: 'vox', label: 'Vox', fullLabel: 'Dispacci Vox', icon: Radio },
     ...(isLoggedIn?[{id:'strategy',label:'Strategia',fullLabel:'Strategia',icon:Shield},{id:'engagements',label:'Ingaggi',fullLabel:'Ingaggi',icon:Swords},{id:'diplomacy',label:'Diplomazia',fullLabel:'Diplomazia',icon:Seal190}]:[]),
     ...(supabase?[{id:'roll',label:'Albo',fullLabel:'Albo dinastico',icon:Shield}]:[]),
+    {id:'books',label:'Volumi',fullLabel:'Remembrancer',icon:BookOpen},
     ...(role==='admin'?[{id:'command',label:'Plancia GM',fullLabel:'Plancia GM',icon:Compass}]:[])
   ];
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.11.0 · {state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.15.0 · {state}
         {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
       </div>
@@ -1773,6 +1775,7 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+        {activeTab==='books'&&<Press115 data={data}/>}
         {activeTab==='roll'&&supabase&&<Roll110 key={JSON.stringify([session?.userId,role,session?.dynastyId])} data={data} gm={role==='admin'} onNavigate={handleCrossLinkNavigate}/>}
         {activeTab==='diplomacy'&&isLoggedIn&&<Diplomacy190 key={JSON.stringify([session.userId,role,session.dynastyId])} data={data} session={session} onNavigate={handleCrossLinkNavigate}/>}
         {activeTab==='engagements'&&isLoggedIn&&<Engagements key={session.userId} data={data} session={session} done={async id=>{await load();setSelectedBattleId(id);setActiveTab('battles')}}/>}
@@ -2387,7 +2390,7 @@ function Case160({e,data,node,gm,name,send,user,positions,mine}){
   if(conflict&&!window.confirm('Gli appunti potrebbero indicare come alleate due dinastie avversarie. Hai verificato gli schieramenti?'))return;
   if(story&& !window.confirm('Sostituire la bozza della cronaca?'))return;
   think(true);tell('');
-  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. A e B sono nemici. Usa gli schieramenti registrati per attribuire le azioni. Ometti le attribuzioni contraddittorie. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:sideA.map(name).join(' + '),B:sideB.map(name).join(' + '),esito:result?.text,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name+' · '+(sideA.includes(c.dynastyId)?'A':'B')+' · '+name(c.dynastyId)).join(', ').slice(0,2400),appunti:notes});
+  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. A e B sono nemici. Usa gli schieramenti registrati per attribuire le azioni. Ometti le attribuzioni contraddittorie. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:sideA.map(name).join(' + '),B:sideB.map(name).join(' + '),esito:result?.text,esitoCodificato:result?.code,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name+' · '+(sideA.includes(c.dynastyId)?'A':'B')+' · '+name(c.dynastyId)).join(', ').slice(0,2400),appunti:notes});
   if(r.isLiveAI){edit(r.text);if(conflict171(r.text,sideA.map(name),sideB.map(name)))tell('Verifica le alleanze nella bozza prima dell’invio.')}else tell(r.error+' Gli appunti e la cronaca precedente restano disponibili.');
   think(false);
  }
@@ -2587,7 +2590,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.11.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.15.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -3131,7 +3134,7 @@ function StarMapSection({ session,onEngage,data, setData, role:actualRole, selec
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.11.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.15.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -4136,26 +4139,194 @@ function BattlesSection({ session,
 // SEZIONE 4: PERSONAGGI & UNITÀ (IA + STORAGE + MODIFICA + ELIMINA ADMIN)
 // ============================================================================
 const fields111={origin:'Origine e reclutamento',rank:'Grado e incarico',command:'Comandante e catena di comando',temper:'Temperamento o dottrina',motives:'Motivazioni e giuramenti',bonds:'Legami e rivalità',deeds:'Esperienze e azioni attestate',wounds:'Ferite, perdite e conseguenze',conflicts:'Conflitti irrisolti',sources:'Fonti e riferimenti verificati'};
+const volumes115={house:'Liber Dynasticus',annals:'Annales Coronidis',dead:'Liber Mortuorum'};
+const paper115=`
+.rwBook{box-sizing:border-box;max-width:820px;margin:auto;background:#faf6eb;color:#28231e;padding:clamp(16px,5vw,62px);font:16px/1.53 Georgia,serif;overflow-wrap:anywhere}
+.rwBook *{box-sizing:border-box}
+.rwBook h1,.rwBook h2,.rwBook h3,.rwBook h4{font-family:Georgia,serif;font-weight:bold;line-height:1.15;break-after:avoid}
+.rwBook h1{font-size:clamp(32px,5vw,54px);color:#612126;margin:18px 0}
+.rwBook h2{font-size:28px;color:#712626;border-bottom:1px solid #977234;padding-bottom:9px;margin:1.4em 0 .65em}
+.rwBook h3{font-size:21px;margin:1.35em 0 .4em}
+.rwBook h4{font-size:17px;margin:1em 0 .3em}
+.rwBook p{margin:.5em 0 .85em;orphans:3;widows:3}
+.rwBook .prose{white-space:pre-line}
+.rwBook .meta{font:12px/1.5 system-ui,sans-serif;color:#654e36;letter-spacing:.025em}
+.rwBook .cap{font:600 11px/1.5 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.18em;color:#77552c}
+.rwBook .front{text-align:center;border:4px double #9b7d4d;min-height:580px;padding:8% 5%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px}
+.rwBook .front img{max-width:125px;max-height:138px;margin:auto}
+.rwBook .front h3{margin:.3em 0;font-weight:normal}
+.rwBook a{color:#792f28;text-decoration:underline;text-underline-offset:3px}
+.rwBook .entry{border-top:1px solid #cbb998;padding:10px 0;clear:both;display:flow-root}
+.rwBook .entry h3{margin:.35em 0}
+.rwBook .photo{float:right;object-fit:contain;max-width:26%;max-height:125px;margin:0 0 8px 14px}
+.rwBook .wide{max-width:100%;max-height:78mm;margin:10px auto;object-fit:contain;display:block}
+.rwBook .atlas{width:100%;height:auto;max-height:98mm;background:#f2ecdc;border:1px solid #cbb998;break-inside:avoid}
+.rwBook .seal{font-size:54px;color:#9c7332;line-height:1.4}
+.rwBook .entry,.rwBook figure{margin:0}
+.rwBook table{border-collapse:collapse;width:100%;font-size:.87em;table-layout:fixed;margin:1em 0}
+.rwBook td,.rwBook th{border-bottom:1px solid #cbb998;padding:4px;text-align:left}
+.rwBook th{color:#712626}.rwBook tr{break-inside:avoid}
+.rwBook .index a{display:block;padding:7px 0;border-bottom:1px dotted #b9a887}
+.rwBook .line{break-inside:avoid;margin:3px 0}
+.rwBook .closing{border-top:3px double #967a52;margin-top:38px;padding-top:12px;text-align:center}
+@media print{
+ @page{size:A4;margin:17mm 17mm 19mm}
+ body:has(.rwBook),body:has(.rwBook) #root,body:has(.rwBook) #root>div,body:has(.rwBook) main{background:white!important;display:block!important;max-width:none!important;margin:0!important;padding:0!important;min-height:0!important}
+ body:has(.rwBook) #root>div>*:not(main),body:has(.rwBook) main>*:not(.edition115),.tools115{display:none!important}
+ .rwBook{width:auto;max-width:none;padding:0;margin:0;background:white;color:#1c1713;font-size:11pt;line-height:1.42}
+ .rwBook .front{min-height:240mm;break-after:page}
+ .rwBook .chapter{margin-top:8mm}.rwBook .atlas{max-height:80mm}
+ .rwBook .chapter>h2:first-child{margin-top:0}
+ .rwBook .entry{display:block}
+ .rwBook .meta{font-size:9pt}
+ .rwBook .photo{max-height:30mm}
+ .rwBook .entry:after{content:'';display:block;clear:both}
+ .rwBook a{text-decoration:none}
+}
+`;
+export function volume115(data,mode,id){
+ const d=data.dynasties.find(x=>x.id===id)||data.dynasties[0];
+ const people=data.characters.filter(c=>mode==='dead'?c.status==='Deceduto':mode==='house'?c.dynastyId===d?.id:true);
+ const battles=data.battles.filter(b=>mode==='house'?d&&side190(b,d):mode==='dead'?people.some(c=>b.characterIds?.includes(c.id)):true);
+ const ordered=arr=>[...arr].reverse().sort((x,y)=>String(x.date||'').localeCompare(String(y.date||''),'it',{numeric:true}));
+ return {d,people,battles:ordered(battles),events:mode==='annals'?ordered(data.timelineEvents):[]};
+}
+function Text115({text}){
+ const rich=s=>s.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((w,j)=>w.startsWith('**')?<strong key={j}>{w.slice(2,-2)}</strong>:w.startsWith('*')&&w.endsWith('*')&&w.length>1?<em key={j}>{w.slice(1,-1)}</em>:w);
+ return String(text||'').replace(/\r/g,'').split(/\n\s*\n/).filter(s=>s.trim()&&s.trim()!=='---').map((s,i)=>{
+  const lines=s.trim().split('\n');
+  if(lines.length>1&&lines.every(l=>l.trim().startsWith('|'))){
+   const rows=lines.filter(l=>!/^\s*\|[\s:|-]+$/.test(l)).map(l=>l.trim().replace(/^\||\|$/g,'').split('|').map(v=>v.trim()));
+   if(rows.length)return <table key={i}><thead><tr>{rows[0].map((v,j)=><th key={j}>{rich(v)}</th>)}</tr></thead><tbody>{rows.slice(1).map((r,k)=><tr key={k}>{r.map((v,j)=><td key={j}>{rich(v)}</td>)}</tr>)}</tbody></table>;
+  }
+  return <p key={i} className="prose">{rich(s.replace(/^(?:#+|>)\s+/gm,''))}</p>
+ });
+}
+function Atlas115({data,house}){
+ const nodes=normalizeRoutes(data.nodes),num=id=>nodes.findIndex(n=>n.id===id);
+ const x=n=>32+Math.max(0,Math.min(100,n.x))*6.3,y=n=>28+Math.max(0,Math.min(100,n.y))*3.25;
+ if(!nodes.length)return null;
+ return <section id="rw-atlas" className="chapter"><h2>Carta delle rotte</h2>
+ <p className="meta">Presidi alla data di compilazione · Coronid Prohibition Zone</p>
+ <svg className="atlas" viewBox="0 0 694 381" aria-label="Rotte della zona di interdizione">
+ {Array.from({length:11},(_,i)=><g key={i} stroke="#dbcfb4" strokeWidth=".6"><path d={'M'+(32+63*i)+' 12V369'}/><path d={'M16 '+(28+32.5*i)+'H678'}/></g>)}
+ {nodes.flatMap((n,i)=>n.connections.filter(id=>num(id)>i).map(id=><line key={i+'-'+id} x1={x(n)} y1={y(n)} x2={x(nodes[num(id)])} y2={y(nodes[num(id)])} stroke="#987541" strokeDasharray="5 3" strokeWidth="2"/>))}
+ {nodes.map((n,i)=><g key={n.id} transform={'translate('+x(n)+' '+y(n)+')'}><circle r="13" fill={house&&n.subUnits?.some(u=>u.controllerId===house.id)?'#852e24':'#2f3937'} stroke="#be9956" strokeWidth="2"/><text fill="#fff" fontSize="13" textAnchor="middle" y="4">{i+1}</text></g>)}</svg>
+ {house&&<p className="meta">In rosso i nodi con presidi della dinastia.</p>}
+ {nodes.map((n,i)=><p key={n.id} className="line" id={'rw-n'+i}><b>{i+1} · {n.name}</b> <span className="meta">{[...new Set((n.subUnits||[]).map(u=>data.dynasties.find(d=>d.id===u.controllerId)?.name|| (isNPC(u)?'Presidio locale':'Neutrale')))].join(' · ')}</span></p>)}</section>
+}
+function Book115({data,mode,id,images,profiles,foreword,paper}){
+ const {d,people,battles,events}=volume115(data,mode,id);
+ const house=mode==='house'?d:null,dead=mode==='dead',annals=mode==='annals';
+ const name=k=>data.dynasties.find(x=>x.id===k)?.name||'Indipendente';
+ const node=k=>data.nodes.findIndex(n=>n.id===k);
+ const picture=(url,alt,wide=false)=>images&&url?<img className={wide?'wide':'photo'} src={url} alt={alt} referrerPolicy="no-referrer"/>:null;
+ const nav=[...(!dead&&data.nodes.length?[['atlas','Carta delle rotte']]:[]),...(house?[['house','La casata e le sue origini']]:[]),...(annals?[['houses','Dinastie della spedizione'],['events','Cronologia di campagna']]:[]),['people',dead?'In memoriam':'Ordine di battaglia'],['battles','Cronache degli scontri']];
+ return <article ref={paper} className="rwBook" lang="it">
+ <div className="front" id="rw-start"><div className="cap">Horus Heresy · Rogue Wars</div>
+ {house&&images&&house.bannerUrl?<img alt="Stendardo dinastico" src={house.bannerUrl}/>:<div className="seal">✥</div>}
+ <h1>{volumes115[mode]}</h1><h3>{house?.name||(dead?'Alla memoria dei caduti':'Coronid Prohibition Zone')}</h3>
+ {house?.motto&&<em>{house.motto}</em>}
+ <div className="cap">Archivum Imperiale · M31</div>
+ <div className="meta">Edizione del {new Date().toLocaleDateString('it-IT')}</div></div>
+ <div id="rw-index" className="index"><h2>Indice</h2>{nav.map(([key,title],i)=><a key={key} href={'#rw-'+key}>{String(i+1).padStart(2,'0')} · {title}</a>)}</div>
+ {foreword.trim()&&<><h3>Proemio</h3><Text115 text={foreword}/></>}
+ {!dead&&<Atlas115 data={data} house={house}/>}
+ {house&&<section className="chapter" id="rw-house"><h2>{house.name}</h2><p className="meta">{[house.primus,house.affiliation,house.origin,house.flagship].filter(Boolean).join(' · ')}</p>
+ {picture(house.groupPhotoUrl,'Stato maggiore',true)}<Text115 text={house.overview}/>
+ {wikiChapters(house.sections||[]).map((c,i)=><React.Fragment key={i}><h3>{c.title}</h3><Text115 text={c.content}/></React.Fragment>)}</section>}
+ {annals&&<><section className="chapter" id="rw-houses"><h2>Dinastie della spedizione</h2>
+ {data.dynasties.map(h=><div className="entry" key={h.id}>{picture(h.bannerUrl,h.name)}<h3>{h.name}</h3><p className="meta">{h.primus} · {h.affiliation}</p><Text115 text={h.overview}/></div>)}</section>
+ <section className="chapter" id="rw-events"><h2>Cronologia di campagna</h2>{!events.length&&<p>Nessun evento registrato.</p>}
+ {events.map(t=><div key={t.id} className="entry"><h3>{t.date} · {t.title}</h3><Text115 text={t.summary}/></div>)}</section></>}
+ <section className="chapter" id="rw-people"><h2>{dead?'In memoriam':'Ordine di battaglia'}</h2>
+ {!people.length&&<p>{dead?'Nessun caduto registrato.':'Nessun effettivo registrato.'}</p>}
+ {people.map((c,i)=>{
+ const refs=battles.map((b,j)=>b.characterIds?.includes(c.id)?<a key={b.id} href={'#rw-b'+j}> [{j+1}]</a>:null);
+ const formation=data.dynasties.find(h=>h.id===c.dynastyId)?.subfactions?.find(f=>f.id===c.subfactionId);
+ return <div className="entry" key={c.id} id={'rw-p'+i}>{picture(c.imageUrl,c.name)}<h3>{c.name}</h3>
+ <p className="meta">{[!house&&name(c.dynastyId),formation?.name,c.role,c.status].filter(Boolean).join(' · ')}</p>
+ {profiles&&<><Text115 text={c.evolution||c.bio}/>{c.honors?.map((h,j)=><div className="meta" key={j}>{[h.date,h.type,h.title].filter(Boolean).join(' · ')}</div>)}</>}
+ {refs.some(Boolean)&&<div className="meta">Presenze documentate{refs}</div>}</div>})}</section>
+ <section className="chapter" id="rw-battles"><h2>Cronache degli scontri</h2>
+ {!battles.length&&<p>Nessuno scontro registrato per questa selezione.</p>}
+ {battles.map((b,i)=><div className="entry" key={b.id} id={'rw-b'+i}>
+ <h3>[{i+1}] {b.title}</h3><p className="meta">{b.date} · {!dead&&node(b.nodeId)>=0&&<a href={'#rw-n'+node(b.nodeId)}>{data.nodes[node(b.nodeId)].name} · </a>}{b.subUnitName}</p>
+ <p><b>{b.belligerentA}</b> contro <b>{b.belligerentB}</b></p>
+ <p className="meta">{house?fact115(b,side190(b,house)):b.outcome}</p>
+ {!dead&&<>{picture(b.imageUrl,b.title,true)}<Text115 text={b.summary}/>{b.sections?.map((s,j)=><React.Fragment key={j}><h4>{s.title}</h4><Text115 text={s.content}/></React.Fragment>)}</>}
+ <p className="meta">{people.map((c,j)=>b.characterIds?.includes(c.id)?<a key={j} href={'#rw-p'+j}>{c.name} · </a>:null)}</p>
+ </div>)}</section>
+ <div className="closing meta"><a href="#rw-index">Torna all’indice</a> · Rogue Wars · Campagna amatoriale non ufficiale</div>
+ </article>
+}
+function Press115({data}){
+ const [mode,choose]=useState(data.dynasties.length?'house':'annals'),[id,pick]=useState(data.dynasties[0]?.id||''),[images,show]=useState(true),[profiles,include]=useState(true),[texts,set]=useState({}),[error,tell]=useState('');
+ const paper=useRef(null),key=JSON.stringify([mode,mode==='house'?id:'']),foreword=texts[key]||'';
+ const {people,battles}=volume115(data,mode,id);
+ async function print(){
+  const imgs=[...paper.current.querySelectorAll('img')];
+  await Promise.all(imgs.map(img=>img.decode().catch(()=>null)));
+  if(imgs.some(i=>!i.naturalWidth)&&!window.confirm('Alcune immagini sono assenti. Stampare comunque?'))return;
+  const title=document.title;
+  try{document.title=volumes115[mode];window.print()}finally{document.title=title}
+ }
+ function download(){
+  const html='<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+volumes115[mode]+'</title><style>'+paper115+'</style><body style="margin:0">'+paper.current.outerHTML+'</body></html>';
+  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download=volumes115[mode].replaceAll(' ','-')+'.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  tell('HTML esportato. Le immagini remote richiedono la connessione.');
+ }
+ return <div className="edition115"><style>{paper115}</style>
+ <div className={card160+' tools115 mb-4 max-w-[820px] mx-auto'}>
+ <h2 className={heading160}>Remembrancer · Officina editoriale</h2>
+ <div className="grid gap-3 sm:grid-cols-2"><label>Volume<select className={field160} value={mode} onChange={e=>choose(e.target.value)}>{Object.entries(volumes115).map(([k,v])=><option disabled={k==='house'&&!data.dynasties.length} value={k} key={k}>{v}</option>)}</select></label>
+ {mode==='house'&&<label>Casata<select className={field160} value={id} onChange={e=>pick(e.target.value)}>{data.dynasties.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}</div>
+ <div className="flex flex-wrap gap-4"><label><input type="checkbox" checked={images} onChange={e=>show(e.target.checked)}/> Immagini</label><label><input type="checkbox" checked={profiles} onChange={e=>include(e.target.checked)}/> Biografie e onori</label></div>
+ <details><summary className="cursor-pointer">Proemio facoltativo · solo per questa anteprima</summary><textarea className={field160} rows={4} value={foreword} onChange={e=>set({...texts,[key]:e.target.value})}/></details>
+ <p className="text-xs text-gray-300">{people.length} schede · {battles.length} scontri · Dati pubblici della campagna. Le bozze del proemio si perdono uscendo dalla scheda.</p>
+ <div className="flex flex-wrap gap-2"><button className={gold160} onClick={print}>Stampa / Salva PDF</button><button className={btn160} onClick={download}>Scarica HTML</button></div>
+ {error&&<p role="status">{error}</p>}</div>
+ <Book115 {...{data,mode,id,images,profiles,foreword,paper}}/>
+ </div>
+}
+
+export function fact115(b,side){
+ const key=b.resolution?.outcomeKey;
+ if(key==='draw')return 'Pareggio';
+ if(!side||!/^(decisive|marginal)_[ab]$/.test(key))return 'Esito individuale non determinabile';
+ return (key.endsWith(side.toLowerCase())?'Vittoria':'Sconfitta')+(key.startsWith('decisive')?' decisiva':' marginale');
+}
 export function dossier111(char,d,battles,fields,voice){
  const cut=(s,n)=>String(s||'').slice(0,n);
  const formation=d?.subfactions?.find(f=>f.id===char.subfactionId);
  const report={
   soggetto:char.kind==='unit'?'unità':'personaggio',registro:voice,nome:cut(char.name,120),ruolo:cut(char.role,250),stato:char.status,
-  dinastia:cut(d?.name,150),affiliazione:d?.affiliation,formazione:cut(formation?.name,140),categoria:cut(formation?.category,150),
-  origineDinastica:cut(d?.origin,180),biografia:cut(char.bio,1600),
+  appartenenza:{dinastia:cut(d?.name,150),affiliazione:d?.affiliation,formazione:cut(formation?.name,140),categoria:cut(formation?.category,150)},
+  biografia:cut(char.bio,1600),
   memoria:Object.fromEntries(Object.entries(fields111).filter(([k])=>fields[k]?.trim()).map(([k,label])=>[label,cut(fields[k],600)])),
-  onori:(char.honors||[]).slice(-8).map(h=>cut([h.date,h.type,h.title].filter(Boolean).join(' · '),115)),
-  scontri:[],profiloDaRivedere:cut(char.evolution,650)
+  onori:(char.honors||[]).slice(-8).map(h=>({titolare:cut(char.name,100),atto:cut([h.date,h.type,h.title].filter(Boolean).join(' · '),115)})),
+  scontri:[]
  };
  for(const b of battles.slice(0,8)){
   const side=d&&side190(b,d);
-  const event={data:cut(b.date,45),titolo:cut(b.title,100),settore:cut(b.subUnitName,90),lato:side||'ignoto',esito:cut(b.resolution?.outcomeKey||b.outcome,100),
-   estratto:cut(b.summary,420)};
+  const event={data:cut(b.date,45),titoloArchivio:cut(b.title,100),settore:cut(b.subUnitName,90),lato:side||'ignoto',esito:fact115(b,side),
+   ritirataDellaFlotta:!!(d&&b.resolution?.retreats?.[d.id]),beneficiaria:!!(d&&b.resolution?.beneficiary===d.id&&b.resolution?.outcomeKey?.endsWith('_a'))};
   if(JSON.stringify({...report,scontri:[...report.scontri,event]}).length>14300)break;
   report.scontri.push(event);
  }
  return report;
 }
+export function review115(text,ctx){
+ const known=JSON.stringify(ctx).toLowerCase();
+ const warnings=[];
+ for(const m of text.matchAll(/\b(?:Domini Alpini|Croce del Vuoto|giudizio definitivo|[A-ZÀ-Ú][\p{L}’'-]+(?: d(?:el(?:la|le|lo|l’)?|i|a)| di)? [A-ZÀ-Ú][\p{L}’'-]+)\b/gu)){
+  if(!known.includes(m[0].toLowerCase()))warnings.push(m[0]);
+ }
+ if(ctx.scontri.some(x=>x.esito.startsWith('Sconfitta'))&&/riconquist|vittori|trionf|espugn/i.test(text))warnings.push('attribuzione della vittoria');
+ return [...new Set(warnings)].slice(0,8);
+}
+
 function Memory111({char,d,battles,setData,edit,entities,onNavigate}){
  const [rec,load]=useState(null),[fields,put]=useState({}),[msg,tell]=useState(''),[busy,wait]=useState(false);
  const [draft,write]=useState(null),[voice,style]=useState('Ritratto del Remembrancer'),[include,allow]=useState(false);
@@ -4175,6 +4346,7 @@ function Memory111({char,d,battles,setData,edit,entities,onNavigate}){
  }
  useEffect(()=>{if(supabase&&edit)store('read');return ()=>{token.current++}},[char.id,edit]);
  const context=dossier111(char,d,battles,include?fields:{},voice);
+ const checks=draft?review115(draft,context):[];
  async function generate(){
   if(draft!==null&&!window.confirm('Sostituire la bozza in lavorazione?'))return;
   const n=++token.current;
@@ -4210,13 +4382,16 @@ function Memory111({char,d,battles,setData,edit,entities,onNavigate}){
  <p>XIV · <a className="underline" target="_blank" rel="noreferrer" href="https://wh40k.lexicanum.com/wiki/Dusk_Raiders">Dusk Raiders</a> · The Flight of the Eisenstein</p>
  <p className="mt-2">Indica nel dossier gli altri riferimenti con il fatto verificato. L’Archivista non apre i link e non consulta i volumi.</p></details>
  {supabase&&<>
- <label className="block">Registro dell’Archivista II<select className={field160} value={voice} onChange={e=>style(e.target.value)}>{['Ritratto del Remembrancer','Annali militari','Necrologio'].filter(v=>v!=='Necrologio'||char.status==='Deceduto').map(v=><option key={v}>{v}</option>)}</select></label>
+ <label className="block">Registro dell’Archivista II<select className={field160} value={voice} onChange={e=>style(e.target.value)}>{['Ritratto del Remembrancer','Voce enciclopedica','Narrazione romanzata','Annali militari','Necrologio'].filter(v=>v!=='Necrologio'||char.status==='Deceduto').map(v=><option key={v}>{v}</option>)}</select></label>
  {rec&&<label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={include} onChange={e=>allow(e.target.checked)}/>Includi il dossier riservato nella richiesta a Gemini. La bozza potrebbe riportarne i contenuti.</label>}
+ {voice==='Narrazione romanzata'&&<p className="text-xs text-amber-200">Sono ammessi dettagli di atmosfera. Verifica prima di pubblicare.</p>}
+ <p className="text-xs text-gray-400">Fonti del profilo · biografia, onori personali, presenze ed esiti. Le cronache e le bozze precedenti sono escluse. Inserisci nel dossier le azioni confermate.</p>
  <details className="text-xs"><summary className="cursor-pointer">Controlla i dati da inviare · {context.scontri.length}/{battles.length} battaglie</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify(context,null,2)}</pre></details>
  <button className={gold160} disabled={include&&dirty} onClick={generate}>Genera bozza con IA</button>
  {include&&dirty&&<p>Salva prima il dossier.</p>}</>}
  {draft===null?<button className={btn160} onClick={()=>{setBase(char.evolution||'');write(char.evolution||'')}}>Scrivi o modifica a mano</button>:<>
  <label className="block">Bozza del profilo<textarea className={field160} rows={9} value={draft} onChange={ev=>write(ev.target.value)}/></label>
+ {checks.length>0&&<p role="status" className="text-amber-200 text-xs">Da verificare nelle fonti · {checks.join(' · ')}. Controllo indicativo.</p>}
  {base!==(char.evolution||'')&&<p>Il profilo è cambiato. Copia la bozza prima di ricaricare.</p>}
  <button className={gold160} disabled={!draft.trim()||base!==(char.evolution||'')} onClick={publish}>Pubblica profilo</button>
  <button className={btn160} onClick={()=>{if(window.confirm('Scartare la bozza?')){write(null);tell('')}}}>Scarta bozza</button></>}
