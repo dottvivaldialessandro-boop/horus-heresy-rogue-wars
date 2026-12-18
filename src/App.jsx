@@ -1419,7 +1419,7 @@ function Vault163({reload}){
  const labels={map_nodes:'Nodi',dynasties:'Dinastie',characters:'Effettivi',battles:'Battaglie',fleets:'Flotte',engagements:'Ingaggi',ledger:'Registro',versions163:'Versioni',links:'Comandi',command_log:'Assegnazioni storiche',timeline_events:'Eventi',vox_dispatches:'Vox'};
  return <fieldset disabled={busy} className={card160}>
   <h3 className={heading160}>Archivio di sicurezza · 1.6.3</h3>
-  <p>La copia sul server comprende campagna, comandi, flotte, ordini, ingaggi, registri, diplomazia riservata, decreti e versioni narrative. Gli account e i ruoli restano invariati. Le immagini su Storage sono collegate.</p>
+  <p>La copia sul server comprende campagna, comandi, flotte, ordini, ingaggi, registri, diplomazia e dossier riservati, decreti e versioni narrative. Gli account e i ruoli restano invariati. Le immagini su Storage sono collegate.</p>
   <div className="flex flex-wrap items-center gap-2"><input maxLength={90} value={label} onChange={ev=>write(ev.target.value)} className={field160+' flex-1'} placeholder="Nome della copia"/><button className={gold160} onClick={()=>execute(save)}>Crea copia GM</button><button className={btn160} onClick={()=>execute(refresh)}>Aggiorna elenco</button></div>
   <label className="block"><input type="checkbox" checked={media} onChange={e=>include(e.target.checked)}/> Includi nel download le immagini collegate di campaign-media</label>
   <label className="block text-xs">Verifica file 1.6.3 con la copia sul server<input className={field160} type="file" accept=".json" onChange={e=>{const f=e.target.files[0];e.target.value='';if(f)execute(()=>inspect(null,f))}}/></label>
@@ -1448,8 +1448,8 @@ function Revision163({battle,people,setData}){
  async function generate(){
   wait(true);tell('Archivista al lavoro…');
   const r=await callArchivistAI('battle_chronicle','Rielabora la cronaca in 200–450 parole, trattando A e B come avversari e omettendo attribuzioni contraddittorie, senza alterare avvenimenti o attribuire azioni ai presenti per il solo fatto che compaiono nell’elenco.',{
-   titolo:battle.title,data:battle.date,esito:battle.outcome,A:battle.belligerentA,B:battle.belligerentB,
-   cronaca:(battle.summary||'').slice(0,4800),appunti:notes.slice(0,5200),presenti:people.map(c=>c.name).join(', ').slice(0,1600)
+   titolo:battle.title,data:battle.date,settore:battle.subUnitName,esito:battle.outcome,A:battle.belligerentA,B:battle.belligerentB,
+   cronaca:(battle.summary||'').slice(0,4800),appunti:notes.slice(0,5200),presenti:people.map(c=>c.name+' · '+(battle.resolution?.sideA?.includes(c.dynastyId)?'A':battle.resolution?.sideB?.includes(c.dynastyId)?'B':'lato ignoto')).join(', ').slice(0,1600)
   });
   if(r.isLiveAI){edit(r.text);tell('Bozza da revisionare. La cronaca pubblicata è invariata.')}else tell(r.error);
   wait(false);
@@ -1672,7 +1672,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.10.0 · {state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.11.0 · {state}
         {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
       </div>
@@ -2387,7 +2387,7 @@ function Case160({e,data,node,gm,name,send,user,positions,mine}){
   if(conflict&&!window.confirm('Gli appunti potrebbero indicare come alleate due dinastie avversarie. Hai verificato gli schieramenti?'))return;
   if(story&& !window.confirm('Sostituire la bozza della cronaca?'))return;
   think(true);tell('');
-  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. A e B sono nemici. Usa gli schieramenti registrati per attribuire le azioni. Ometti le attribuzioni contraddittorie. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:sideA.map(name).join(' + '),B:sideB.map(name).join(' + '),esito:result?.text,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name).join(', ').slice(0,1800),appunti:notes});
+  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. A e B sono nemici. Usa gli schieramenti registrati per attribuire le azioni. Ometti le attribuzioni contraddittorie. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:sideA.map(name).join(' + '),B:sideB.map(name).join(' + '),esito:result?.text,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name+' · '+(sideA.includes(c.dynastyId)?'A':'B')+' · '+name(c.dynastyId)).join(', ').slice(0,2400),appunti:notes});
   if(r.isLiveAI){edit(r.text);if(conflict171(r.text,sideA.map(name),sideB.map(name)))tell('Verifica le alleanze nella bozza prima dell’invio.')}else tell(r.error+' Gli appunti e la cronaca precedente restano disponibili.');
   think(false);
  }
@@ -2587,7 +2587,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.10.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.11.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -3131,7 +3131,7 @@ function StarMapSection({ session,onEngage,data, setData, role:actualRole, selec
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.10.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.11.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -3271,11 +3271,11 @@ function usePacts190(){
   if(!silent){wait(true);tell('')}
   try{
    if(!supabase)throw Error('Diplomazia disponibile nella campagna online.');
-   const {data,error}=await supabase.rpc('rw_pact190',{op,p});
+   const {data,error}=await (op==='reveal'?supabase.rpc('rw_reveal111',{p}):supabase.rpc('rw_pact190',{op,p}));
    if(n!==seq.current)return false;
    if(error)throw error;
    set(data);
-   tell(op==='read'?'':op==='offer'&&unilateral190(p.type)?'Dichiarazione pubblicata.':acts190[op]+' · registrazione completata.');
+   tell(op==='read'?'':op==='reveal'?'Trattato e cronologia pubblicati.':op==='offer'&&unilateral190(p.type)?'Dichiarazione pubblicata.':acts190[op]+' · registrazione completata.');
    return true;
   }catch(e){
    if(n===seq.current){if(op==='read')set(null);tell(e.code==='PGRST202'?'Applica lo script SQL 1.9.0.':e.message||'Diplomazia non disponibile. Aggiorna il registro.')}
@@ -3303,8 +3303,37 @@ function Record190({r,data,onNavigate}){
  <ol className="text-xs space-y-2 border-l border-[#ad9156] pl-3">{r.events.map((ev,i)=><li key={i}>
  <time className="text-gray-400">{new Date(ev.at).toLocaleString('it-IT')}</time> · <strong>{acts190[ev.action]}</strong> · {name(ev.house)}{ev.gm?' · GM':''}{ev.reason&&<p className="whitespace-pre-wrap mt-1">{ev.reason}</p>}
  </li>)}</ol>
+ {r.revealedAt&&<p className="text-xs text-[#efd49a]">Rivelato dal GM · {new Date(r.revealedAt).toLocaleString('it-IT')}</p>}
  </>
 }
+export function arcana111(id,list){
+ return (list||[]).flatMap(p=>{
+  const last=p.events?.at(-1);
+  if(p.scope!=='secret'||![p.a,p.b].includes(id)||last?.house!==id)return [];
+  const n=p.status==='betrayed'&&last.action==='betray'?3:p.status==='broken'&&last.action==='break'?1:0;
+  return n?[{id:p.id,peer:p.a===id?p.b:p.a,n,why:last.reason}]:[];
+ });
+}
+function Secret111({id,list,data}){
+ const acts=arcana111(id,list);
+ if(!acts.length)return null;
+ return <section className="p-3 rounded border border-purple-300/30 bg-[#221b2b] space-y-2 break-words">
+ <h4 className="font-imperial text-purple-200">Arcana Imperii · Infamia riservata +{acts.reduce((sum,a)=>sum+a.n,0)}</h4>
+ {acts.some(x=>x.n===3)&&<strong className="block text-[#edd193]">Traditore dei Giuramenti · titolo riservato</strong>}
+ {acts.map(a=><p className="text-xs" key={a.id}>{a.n===3?'Tradimento':'Rottura'} · {data.dynasties.find(d=>d.id===a.peer)?.name} · +{a.n} · {a.why}</p>)}
+ <p className="text-xs text-gray-400">Solo gli atti accessibili a questo account. Esclusi dai totali pubblici.</p>
+ </section>
+}
+function Reveal111({r,send}){
+ const [word,type]=useState('');
+ return <details className="rounded border border-amber-400/40 p-3 space-y-2">
+ <summary className="cursor-pointer text-amber-200">GM · Rivela trattato segreto</summary>
+ <p>Diventeranno pubblici clausole, firmatari, note e motivazioni di tutta la cronologia. Anche l’Albo sarà aggiornato. Controlla il testo sopra prima di procedere.</p>
+ <input className={field160} placeholder="Digita RIVELA" value={word} onChange={ev=>type(ev.target.value)}/>
+ <button className={gold160} disabled={word!=='RIVELA'} onClick={()=>{if(window.confirm('Rendere pubblico l’intero trattato? La diffusione non è reversibile.'))send('reveal',{id:r.id,version:r.version,confirm:word})}}>Pubblica l’intero trattato</button>
+ </details>
+}
+
 function Card190({r,data,onNavigate,gm,mine,send}){
  const [reason,write]=useState(''),[who,sign]=useState(r.a);
  const pending=r.status==='pending',unilateral=unilateral190(r.type);
@@ -3317,6 +3346,7 @@ function Card190({r,data,onNavigate,gm,mine,send}){
  }
  return <article className={card160}>
  <Record190 {...{r,data,onNavigate}}/>
+ {gm&&r.scope==='secret'&&['active','broken','betrayed'].includes(r.status)&&<Reveal111 r={r} send={send}/>}
  {choices.length>0&&<div className="border-t border-gray-700 pt-2 space-y-2">
  {!pending&&gm&&!unilateral&&<label>Dinastia responsabile<select className={field160} value={who} onChange={ev=>sign(ev.target.value)}>{[r.a,r.b].map(id=><option key={id} value={id}>{name(id)}</option>)}</select></label>}
  {pending&&gm&&<p className="text-xs text-gray-400">Accetta o rifiuta per {name(r.b)}. Ritira per {name(r.a)}.</p>}
@@ -3496,6 +3526,7 @@ function Wiki110({data,dynasty,list,onNavigate}){
  const aw=useAwards110();
  if(!supabase)return null;
  return <details className={card160}><summary className="cursor-pointer text-[#efd49a]">Gloria, titoli e infamie</summary>
+ <Secret111 id={dynasty.id} list={list} data={data}/>
  {aw.items&&list?<Titles110 row={renown110(data,dynasty,list,aw.items)} onNavigate={onNavigate}/>:<p>{aw.error||'In attesa di diplomazia e decreti.'}</p>}</details>
 }
 function Edict110({data,row,aw}){
@@ -3545,6 +3576,7 @@ function Roll110({data,gm,onNavigate}){
  <div className={card160} key={row.d.id}><House171 id={row.d.id} data={data}/>
  <button className="underline text-[#efd49a]" onClick={()=>onNavigate({type:'dynasty',id:row.d.id})}>Apri Wiki dinastica</button>
  {gm&&<Edict110 {...{row,data,aw}}/>}
+ <Secret111 id={row.d.id} list={dip.list} data={data}/>
  <Titles110 {...{row,onNavigate,gm,aw}}/>
  </div></div>}
  </section>
@@ -4103,6 +4135,97 @@ function BattlesSection({ session,
 // ============================================================================
 // SEZIONE 4: PERSONAGGI & UNITÀ (IA + STORAGE + MODIFICA + ELIMINA ADMIN)
 // ============================================================================
+const fields111={origin:'Origine e reclutamento',rank:'Grado e incarico',command:'Comandante e catena di comando',temper:'Temperamento o dottrina',motives:'Motivazioni e giuramenti',bonds:'Legami e rivalità',deeds:'Esperienze e azioni attestate',wounds:'Ferite, perdite e conseguenze',conflicts:'Conflitti irrisolti',sources:'Fonti e riferimenti verificati'};
+export function dossier111(char,d,battles,fields,voice){
+ const cut=(s,n)=>String(s||'').slice(0,n);
+ const formation=d?.subfactions?.find(f=>f.id===char.subfactionId);
+ const report={
+  soggetto:char.kind==='unit'?'unità':'personaggio',registro:voice,nome:cut(char.name,120),ruolo:cut(char.role,250),stato:char.status,
+  dinastia:cut(d?.name,150),affiliazione:d?.affiliation,formazione:cut(formation?.name,140),categoria:cut(formation?.category,150),
+  origineDinastica:cut(d?.origin,180),biografia:cut(char.bio,1600),
+  memoria:Object.fromEntries(Object.entries(fields111).filter(([k])=>fields[k]?.trim()).map(([k,label])=>[label,cut(fields[k],600)])),
+  onori:(char.honors||[]).slice(-8).map(h=>cut([h.date,h.type,h.title].filter(Boolean).join(' · '),115)),
+  scontri:[],profiloDaRivedere:cut(char.evolution,650)
+ };
+ for(const b of battles.slice(0,8)){
+  const side=d&&side190(b,d);
+  const event={data:cut(b.date,45),titolo:cut(b.title,100),settore:cut(b.subUnitName,90),lato:side||'ignoto',esito:cut(b.resolution?.outcomeKey||b.outcome,100),
+   estratto:cut(b.summary,420)};
+  if(JSON.stringify({...report,scontri:[...report.scontri,event]}).length>14300)break;
+  report.scontri.push(event);
+ }
+ return report;
+}
+function Memory111({char,d,battles,setData,edit,entities,onNavigate}){
+ const [rec,load]=useState(null),[fields,put]=useState({}),[msg,tell]=useState(''),[busy,wait]=useState(false);
+ const [draft,write]=useState(null),[voice,style]=useState('Ritratto del Remembrancer'),[include,allow]=useState(false);
+ const [base,setBase]=useState(''),[pending,setPending]=useState(false);
+ const dirty=!!rec&&JSON.stringify(rec.fields)!==JSON.stringify(fields);
+ const token=useRef(0);
+ async function store(op){
+  const n=++token.current;
+  wait(true);tell('');
+  try{
+   const {data,error}=await supabase.rpc('rw_memory111',{op,p:{id:char.id,version:rec?.version||null,...(op==='save'?{fields}:{})}});
+   if(n!==token.current)return;
+   if(error)throw error;
+   load(data);put(data.fields);tell(op==='save'?'Memoria salvata.':'');
+  }catch(e){if(n===token.current)tell(e.code==='PGRST202'?'Installa lo script SQL 1.11.0.':e.message||'Memoria non disponibile.')}
+  finally{if(n===token.current)wait(false)}
+ }
+ useEffect(()=>{if(supabase&&edit)store('read');return ()=>{token.current++}},[char.id,edit]);
+ const context=dossier111(char,d,battles,include?fields:{},voice);
+ async function generate(){
+  if(draft!==null&&!window.confirm('Sostituire la bozza in lavorazione?'))return;
+  const n=++token.current;
+  wait(true);tell('L’Archivista sta preparando la bozza…');
+  const r=await callArchivistAI('character_evolution','Redigi un profilo individuale per la Wiki nel registro indicato. Se gli atti sono scarsi usa un testo breve e preciso. Rispetta lo stato operativo, le alleanze e le responsabilità documentate.',context);
+  if(n!==token.current)return;
+  wait(false);
+  if(!r.isLiveAI){tell(r.error+' Nessuna modifica pubblicata.');return}
+  write(r.text);setBase(char.evolution||'');tell('Bozza pronta. Controlla le attribuzioni e i dettagli riservati prima di pubblicare.');
+ }
+ async function publish(){
+  if(!draft?.trim()||base!==(char.evolution||'')||!window.confirm('Pubblicare il profilo di '+char.name+' nella scheda visibile a tutti?'))return;
+  setPending(true);
+  try{
+   const ok=await setData(prev=>({...prev,characters:prev.characters.map(c=>c.id===char.id?{...c,evolution:draft.trim()}:c)}));
+   if(ok){write(null);tell('Profilo pubblicato.')}else tell('Salvataggio da verificare. La bozza resta disponibile.');
+  }finally{setPending(false)}
+ }
+ return <div className={card160}>
+ <h3 className={heading160}>Memento Mori · {char.kind==='unit'?'Memoria del reparto':'Memoria individuale'}</h3>
+ <p className="text-xs text-gray-400">{char.status} · {battles.length} presenze in battaglia · {(char.honors||[]).length} annotazioni</p>
+ {char.evolution?<div className="whitespace-pre-wrap leading-relaxed"><WikiText text={char.evolution} entities={entities} onNavigate={onNavigate}/></div>:<p className="text-xs text-gray-400">Nessun profilo evolutivo pubblicato.</p>}
+ {edit&&<fieldset disabled={busy||pending} className="space-y-3 min-w-0">
+ {supabase&&<details className="border border-gray-700 rounded p-3 space-y-2">
+ <summary className="text-[#efd49a] cursor-pointer">Dossier riservato · dinastia e GM {dirty?'· modifiche non salvate':''}</summary>
+ {rec&&<><div className="grid sm:grid-cols-2 gap-2">{Object.entries(fields111).map(([k,label])=><label key={k} className="text-xs min-w-0">{label}<textarea className={field160} rows={2} maxLength={600} value={fields[k]||''} onChange={e=>put({...fields,[k]:e.target.value})}/></label>)}</div>
+ <button className={gold160} disabled={!dirty} onClick={()=>store('save')}>Salva memoria</button>
+ {rec.updated&&<p className="text-xs text-gray-400">Ultimo aggiornamento · {new Date(rec.updated).toLocaleString('it-IT')}</p>}</>}
+ <button className={btn160} onClick={()=>{if(!dirty||window.confirm('Scartare le modifiche locali al dossier?'))store('read')}}>Ricarica memoria</button>
+ </details>}
+ <details className="text-xs text-gray-300"><summary className="cursor-pointer">Riferimenti di ambientazione · M31</summary>
+ <p className="my-2">XVI · <a className="underline" target="_blank" rel="noreferrer" href="https://wh40k.lexicanum.com/wiki/Luna_Wolves">Luna Wolves</a> · Horus Rising</p>
+ <p>XIV · <a className="underline" target="_blank" rel="noreferrer" href="https://wh40k.lexicanum.com/wiki/Dusk_Raiders">Dusk Raiders</a> · The Flight of the Eisenstein</p>
+ <p className="mt-2">Indica nel dossier gli altri riferimenti con il fatto verificato. L’Archivista non apre i link e non consulta i volumi.</p></details>
+ {supabase&&<>
+ <label className="block">Registro dell’Archivista II<select className={field160} value={voice} onChange={e=>style(e.target.value)}>{['Ritratto del Remembrancer','Annali militari','Necrologio'].filter(v=>v!=='Necrologio'||char.status==='Deceduto').map(v=><option key={v}>{v}</option>)}</select></label>
+ {rec&&<label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={include} onChange={e=>allow(e.target.checked)}/>Includi il dossier riservato nella richiesta a Gemini. La bozza potrebbe riportarne i contenuti.</label>}
+ <details className="text-xs"><summary className="cursor-pointer">Controlla i dati da inviare · {context.scontri.length}/{battles.length} battaglie</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify(context,null,2)}</pre></details>
+ <button className={gold160} disabled={include&&dirty} onClick={generate}>Genera bozza con IA</button>
+ {include&&dirty&&<p>Salva prima il dossier.</p>}</>}
+ {draft===null?<button className={btn160} onClick={()=>{setBase(char.evolution||'');write(char.evolution||'')}}>Scrivi o modifica a mano</button>:<>
+ <label className="block">Bozza del profilo<textarea className={field160} rows={9} value={draft} onChange={ev=>write(ev.target.value)}/></label>
+ {base!==(char.evolution||'')&&<p>Il profilo è cambiato. Copia la bozza prima di ricaricare.</p>}
+ <button className={gold160} disabled={!draft.trim()||base!==(char.evolution||'')} onClick={publish}>Pubblica profilo</button>
+ <button className={btn160} onClick={()=>{if(window.confirm('Scartare la bozza?')){write(null);tell('')}}}>Scarta bozza</button></>}
+ {(dirty||draft!==null)&&<p className="text-xs text-amber-200">Salva il dossier o copia la bozza prima di cambiare scheda.</p>}
+ </fieldset>}
+ {edit&&msg&&<p role="status" className="text-amber-200 text-xs">{msg}</p>}
+ </div>
+}
+
 function CharactersSection({
   data,
   setData,
@@ -4119,7 +4242,7 @@ function CharactersSection({
   const [filterKind, setFilterKind] = useState('all');
   const [filterDynasty, setFilterDynasty] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
-  const [loadingEvo, setLoadingEvo] = useState(false);
+  const honorFor=useRef(null);
   const [loadingHonor, setLoadingHonor] = useState(false);
   const [honorType, setHonorType] = useState('Onorificenza');
   const [honorTitle, setHonorTitle] = useState('');
@@ -4148,10 +4271,12 @@ function CharactersSection({
   const char = filteredChars.find((c) => c.id === selectedCharId) || filteredChars[0];
   const canEditChar = role === 'admin' || (role === 'player' && session?.dynastyId === char?.dynastyId);
   const charDynasty = data.dynasties.find((d) => d.id === char?.dynastyId);
+  honorFor.current=char?.id;
   const charBattles = data.battles.filter((b) => b.characterIds?.includes(char?.id));
 
   useEffect(() => {
     setIsEditingChar(false);
+    setHonorTitle('');setHonorDate('014.M31');
     setEditCharForm(null);
   }, [char?.id]);
 
@@ -4212,45 +4337,17 @@ function CharactersSection({
     setLoadingHonor(true);
     const lastBattle = charBattles[0];
     const hType = honorType;
-    const fallbackTitle = lastBattle
-      ? (char.status === 'In sospensione' ? `Ferite di Guerra riportate presso ${lastBattle.title}` : `Veterano della ${lastBattle.title}`)
-      : `Traversata del Cordone Proibito (${charDynasty?.name || 'Coronid Reach'})`;
-
-    const { text, isLiveAI } = await callArchivistAI(
-      'honor_title',
-      `Genera un SOLO titolo breve (massimo 8 parole, senza virgolette) per una ${hType} ottenuta da ${char.name} (${char.role}, ${charDynasty?.name || 'Indipendente'}) nella campagna.`,
-      { character: char.name, status: char.status, lastBattle: lastBattle?.title || null },
-      fallbackTitle
-    );
-
-    const generated = { id: `hon-ai-${crypto.randomUUID()}`, type: hType, title: text.replace(/^["«]|["»]$/g, '').trim(), date: lastBattle?.date || '014.M31' };
-    setData((prev) => ({ ...prev, characters: prev.characters.map((c) => (c.id === char.id ? { ...c, honors: [...(c.honors || []), generated] } : c)) }));
+    const {text,error,isLiveAI}=await callArchivistAI('honor_title','Proponi un titolo di massimo otto parole per la categoria indicata, senza virgolette e senza inventare azioni.',{categoria:hType,nome:char.name,ruolo:char.role,dinastia:charDynasty?.name,stato:char.status,scontro:lastBattle?.title,esito:lastBattle?.outcome});
     setLoadingHonor(false);
-    showToast(isLiveAI ? 'Onorificenza generata da Gemini (/api/archivist).' : 'Onorificenza generata (fallback locale).');
+    if(honorFor.current!==char.id)return;
+    if(!isLiveAI){showToast(error,'error');return}
+    setHonorTitle(text.trim());setHonorDate(lastBattle?.date||'014.M31');
+    showToast('Proposta pronta. Controlla il titolo e premi Aggiungi per registrarlo.');
   };
 
   const handleRemoveHonor = (honorId) => {
     if (!char || !canEditChar) return;
     setData((prev) => ({ ...prev, characters: prev.characters.map((c) => (c.id === char.id ? { ...c, honors: (c.honors || []).filter((h) => h.id !== honorId) } : c)) }));
-  };
-
-  const handleGenerateEvolution = async () => {
-    if (!char) return;
-    setLoadingEvo(true);
-    const context={
-      nome:char.name,ruolo:char.role,dinastia:charDynasty?.name,affiliazione:charDynasty?.affiliation,
-      formazione:charDynasty?.subfactions?.find(f=>f.id===char.subfactionId)?.name,
-      stato:char.status,biografia:char.bio?.slice(0,2000),testoPrecedente:char.evolution?.slice(0,1700),
-      onori:(char.honors||[]).slice(-10).map(h=>h.title?.slice(0,90)),
-      scontri:charBattles.slice(0,6).map(b=>({data:b.date,titolo:b.title?.slice(0,100),esito:b.outcome?.slice(0,160),estratto:b.summary?.slice(0,680)}))
-    };
-    const {text,error,isLiveAI}=await callArchivistAI('character_evolution',
-      'Redigi un profilo storico in due paragrafi brevi. Distingui la biografia di partenza dalle esperienze documentate nella campagna. Se mancano scontri, non inventare una carriera. Soggetto · '+(char.kind==='unit'?'unità':'personaggio'),context);
-    if(!isLiveAI){setLoadingEvo(false);showToast(error,'error');return}
-    if(!window.confirm(text+'\n\nPubblicare questo profilo?')){setLoadingEvo(false);return}
-    setData((prev) => ({ ...prev, characters: prev.characters.map((c) => (c.id === char.id ? { ...c, evolution: text } : c)) }));
-    setLoadingEvo(false);
-    showToast('Profilo aggiornato.');
   };
 
   if (!data.characters.length) {
@@ -4397,17 +4494,7 @@ function CharactersSection({
             )}
           </div>
 
-          <div className="p-4 rounded-lg bg-[#101318] border border-[#C5A059]/30 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-imperial text-sm text-[#E6C987]">Evoluzione nella Campagna (Archivista IA)</h3>
-              {canEditChar && (
-                <button type="button" disabled={loadingEvo} onClick={handleGenerateEvolution} className="px-3 py-1.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-50 text-[#0F1115] text-xs font-semibold flex items-center gap-1.5">
-                  {loadingEvo ? <Loader2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}Aggiorna con IA
-                </button>
-              )}
-            </div>
-            <p className="text-xs text-[#D1C9BA] leading-relaxed">{char.evolution || 'Nessuna sintesi evolutiva generata finora.'}</p>
-          </div>
+          <Memory111 key={JSON.stringify([char.id,char.dynastyId,session?.userId,role,session?.dynastyId])} char={char} d={charDynasty} battles={charBattles} edit={canEditChar} setData={setData} entities={allEntities} onNavigate={onNavigate}/>
 
           <div className="space-y-2">
             <h4 className="font-imperial text-xs uppercase tracking-widest text-[#C5A059]">Cronologia Scontri ({charBattles.length})</h4>
