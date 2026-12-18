@@ -68,3 +68,14 @@ test('Visitatore, navigazione, login locale GM, espansione, reset e riapertura',
  await click('Versioni');await click('Ripristina da Zero');
  await React.act(()=>r.unmount());r=await mount();assert.equal(read().dynasties.length,0);assert.ok(!document.body.textContent.includes('Espandi Mappa'));await React.act(()=>r.unmount());
 });
+test('Indice compatibile con le sezioni 1.1.2 e toponimo breve',()=>{
+ const r=app.parseStructuredPromptOutput('[WIKI]\n# I. Origini\n## Casa\nTesto\n# II. Forze\n## Flotta\nNavi');
+ const original=JSON.stringify(r.sections);
+ assert.deepEqual(app.wikiChapters(r.sections).map(c=>c.title),['I. Origini','Casa','II. Forze','Flotta']);
+ assert.equal(JSON.stringify(r.sections),original);
+ for(const zoom of [1,2])assert.equal(app.mapLabel('Ianua, rotte esterne, 014.M31',zoom),'Ianua');
+});
+test('Categorie dinastiche distinte',()=>{
+ const r=app.parseStructuredPromptOutput('[SOTTOFAZIONI]\n- Corte | Altro / Culto della Morte\n- Flotta | Altro / Rogue Trader Militant');
+ assert.deepEqual(r.subfactions.map(f=>f.category),['Altro / Culto della Morte','Altro / Rogue Trader Militant']);
+});
