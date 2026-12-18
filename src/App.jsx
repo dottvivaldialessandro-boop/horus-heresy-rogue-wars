@@ -1303,27 +1303,23 @@ function StatusBadge({ status, large = false }) {
 }
 
 // Bug 4 fix: reset automatico di imgFailed quando cambia src
-function BrandLogo({ src = '/logo.png', className = 'w-10 h-10 sm:w-11 sm:h-11' }) {
-  const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => {
-    setImgFailed(false);
-  }, [src]);
-
-  if (imgFailed || !src) {
-    return (
-      <div className={`${className} rounded-lg bg-[#1A1E27] border border-[#C5A059]/60 flex items-center justify-center shrink-0 shadow-inner`}>
-        <HeraldryEmblemSVG emblemId="rogue_trader" color="#C5A059" className="w-8 h-8" />
-      </div>
-    );
-  }
-  return (
-    <img
-      src={src}
-      alt="Horus Heresy: Rogue Wars"
-      onError={() => setImgFailed(true)}
-      className={`${className} rounded-lg object-cover bg-[#1A1E27] border border-[#C5A059]/60 shrink-0 shadow-inner`}
-    />
-  );
+const CAMPAIGN_BADGE=`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
+<defs><linearGradient id="brass" x2="0" y2="1"><stop stop-color="#fff0b0"/><stop offset="1" stop-color="#b88a42"/></linearGradient></defs>
+<path d="M50 3 94 15 90 60Q86 78 50 97Q14 78 10 60L6 15Z" fill="#17191e" stroke="url(#brass)" stroke-width="4"/>
+<path d="M50 10 86 20 83 58Q80 72 50 89Z" fill="#831f2a"/>
+<path fill="#ffe1a1" d="M50 9 53 18 65 21 53 24 50 33 47 24 35 21 47 18Z"/>
+<g fill="none" stroke="#ffe4a8" stroke-width="5.6" stroke-linejoin="miter">
+<path d="M24 64V36H35C49 36 49 51 35 51H24M34 51 46 64M48 35 55 62 63 44 71 62 79 35"/>
+</g>
+<path fill="#edc47a" d="M33 70H67L62 74H38ZM43 77H57L50 83Z"/></svg>`;
+const BADGE_SRC='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(CAMPAIGN_BADGE);
+function BrandLogo(){
+  useEffect(()=>{
+    const link=document.querySelector('link[rel="icon"]')||document.createElement('link');
+    link.rel='icon'; link.type='image/svg+xml'; link.href=BADGE_SRC;
+    if(!link.isConnected) document.head.appendChild(link);
+  },[]);
+  return <img src={BADGE_SRC} alt="Rogue Wars" className="shrink-0 w-12 h-12 sm:w-16 sm:h-16" />;
 }
 
 // ============================================================================
@@ -1528,7 +1524,7 @@ export default function App() {
       <header className="sticky top-0 z-40 bg-[#12151B]/95 backdrop-blur-md border-b border-[#C5A059]/30">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <BrandLogo src="/logo.png" className="w-10 h-10 sm:w-11 sm:h-11" />
+            <BrandLogo />
             <div className="min-w-0">
               <h1 className="font-imperial text-[11px] sm:text-lg font-bold tracking-wider text-[#E6C987] sm:truncate">HORUS HERESY: ROGUE WARS</h1>
               <p className="font-mono-imp hidden sm:block text-[11px] text-[#9CA3AF] uppercase tracking-widest truncate">Una campagna narrativa di Horus Heresy · Coronid Prohibition Zone</p>
@@ -1835,6 +1831,112 @@ function describeControl(data,node){
     return { label: 'Conteso', color: '#DC2626', contested: true };
   };
 
+// I numeri di pagina rinviano ai due mission pack, senza incorporarne i testi.
+const BRIEFINGS=[
+ ['Crucial Supplies',11,'Deposito conteso. Quattro obiettivi di due valori diversi.', 'Hammer and Anvil'],
+ ['Hidden Caches',12,'Ricerca di scorte nascoste. Controlla la dispersione prima di segnare i punti.', 'Search and Destroy'],
+ ['Unknown Munitions',13,'Recupero di materiali dispersi. Il valore di ogni cassa può cambiare per ciascun giocatore.', 'Flanking Strike'],
+ ['No Quarter',15,'Eliminazione delle forze nemiche con un’opzione aggiuntiva dopo il corpo a corpo.', 'Tip of the Spear'],
+ ['Cut Off the Head',16,'Decapitazione del comando. Le sfide letali premiano il vincitore.', 'Determined Push'],
+ ['Thin the Ranks',17,'Logoramento delle formazioni. Verifica i bonus per ruolo, vantaggio Prime e Line.', 'Dawn of War'],
+ ['High Ground',18,'Controllo di cinque settori. Il centro vale più dei settori esterni.', 'Dawn of War'],
+ ['Shattered Earth',19,'Controllo di quattro settori con instabilità tettonica variabile.', 'Search and Destroy'],
+ ['Secure the Highway',21,'Controllo di cinque fasce. Lascia libera da terreno la corsia centrale.', 'Hammer and Anvil'],
+ ['Sector Sweep',15,'Bonifica di ambienti interni e controllo di quattro obiettivi.'],
+ ['Terminal Control',16,'Assalto ai terminali e controllo di cinque obiettivi.'],
+ ['Signal Influx',17,'Triangolazione di segnali. Tre obiettivi cambiano posizione a ogni turno di battaglia.']
+];
+function suggestBrief(node,sector,goal){
+  const closed=/^space_hulk/.test(node?.nodeCategory||'')||/stiva|reattore|cunicolo|corridoio|ponte comando|catacomb|intern[oi] (del|della)/i.test(sector?.name||'');
+  if(goal==='boarding'||(closed&&goal==='auto')){
+    const name=sector?.name||'';
+    return /comando|terminal|batterie/i.test(name)?10:/boa|segnal|faro/i.test(name)?11:9;
+  }
+  if(goal!=='auto')return Number(goal);
+  const preset={'su-vt-1':6,'su-vt-2':8,'su-vt-3':0,'su-sq-1':4,'su-sq-2':8,'su-cg-1':2,'su-cg-2':1,'su-mn-1':6,'su-mn-2':8};
+  if(preset[sector?.id]!=null)return preset[sector.id];
+  const text=sector?.name||'';
+  if(/minier|deposit|estratt|riforn/i.test(text))return 0;
+  if(/rovine|sism|bombard/i.test(text))return 7;
+  if(/porto|attracco|ponte|dogana/i.test(text))return 8;
+  return sector?6:3;
+}
+function contactReport(nodes,fleets,houses){
+  const houseIds=new Set(houses.map(h=>h.id));
+  const result=[];
+  for(const node of nodes){
+    const present=new Set(fleets.filter(f=>f.location===node.id&&houseIds.has(f.house)).map(f=>f.house));
+    const owners=new Set((node.subUnits||[]).map(s=>s.controllerId).filter(k=>houseIds.has(k)));
+    const parties=[...new Set([...present,...owners])];
+    for(let i=0;i<parties.length;i++)for(let j=i+1;j<parties.length;j++){
+      const a=parties[i],b=parties[j];
+      if(!present.has(a)&&!present.has(b))continue;
+      result.push({node,a,b,meeting:present.has(a)&&present.has(b)});
+    }
+  }
+  return result;
+}
+function BriefingDesk({data,fleets}){
+  const [nodeId,locate]=useState('');
+  const [sectorId,aim]=useState('');
+  const [goal,plan]=useState('auto');
+  const [override,change]=useState('');
+  const [variant,setVariant]=useState('Escalation');
+  const [scores,score]=useState(['','','','']);
+  const node=data.nodes.find(n=>n.id===nodeId)||data.nodes.find(n=>n.id===fleets[0]?.location)||data.nodes[0];
+  const sector=node?.subUnits?.find(s=>s.id===sectorId);
+  const contacts=contactReport(data.nodes,fleets,data.dynasties);
+  const name=k=>data.dynasties.find(h=>h.id===k)?.name||k;
+  const reset=()=>{change('');setVariant('Escalation');score(['','','',''])};
+  const move=id=>{locate(id);aim('');plan('auto');reset()};
+  const recommended=suggestBrief(node,sector,goal);
+  const i=override===''?recommended:Number(override);
+  const [title,page,summary,deployment]=BRIEFINGS[i];
+  const zm=i>=9, flexible=i<3||(i>=6&&!zm);
+  const field='w-full min-w-0 bg-[#0c1119] rounded border border-[#c5a059]/30 p-2 text-[#ede2ca] text-sm';
+  const valid=scores.every(v=>/^\d{1,5}$/.test(v));
+  const a=+scores[0]+ +scores[1],b=+scores[2]+ +scores[3];
+  return <details className="rounded-lg border border-[#c5a059]/40 bg-[#151a22] p-4 space-y-3">
+    <summary className="cursor-pointer text-[#e6c987] font-imperial text-lg">Contatti e missioni · {contacts.length} {contacts.length===1?'contatto potenziale':'contatti potenziali'}</summary>
+    <p className="text-xs text-[#b8c5d2]">Simulazione GM · Posizioni attuali, senza storico dei passaggi. Nessun ordine, risultato o territorio viene modificato.</p>
+    {contacts.map(c=><button type="button" className="block text-left underline text-[#98d6cf]" key={JSON.stringify([c.node.id,c.a,c.b])} onClick={()=>move(c.node.id)}>
+      {c.meeting?'Flotte nello stesso nodo':'Flotta e presidio'} · {c.node.name} · {name(c.a)} / {name(c.b)}
+    </button>)}
+    <div className="grid gap-3 md:grid-cols-2">
+      <div className="space-y-2 min-w-0">
+        <label className="block">Nodo<select aria-label="Nodo" className={field} value={node?.id||''} onChange={e=>move(e.target.value)}>
+          {data.nodes.map(n=><option key={n.id} value={n.id}>{n.name}</option>)}
+        </select></label>
+        <label className="block">Posta in gioco<select className={field} value={sector?.id||''} onChange={e=>{aim(e.target.value);reset()}}>
+          <option value="">Intercettazione · nessun territorio</option>
+          {node?.subUnits?.map(s=><option value={s.id} key={s.id}>{s.name} · {s.controllerId==='neutral'?'Neutrale':name(s.controllerId)}</option>)}
+        </select></label>
+        <label className="block">Intento operativo<select className={field} value={goal} onChange={e=>{plan(e.target.value);reset()}}>
+          {[['auto','Suggerisci dal luogo'],['0','Prendere un deposito'],['1','Localizzare scorte'],['2','Recuperare carichi dispersi'],['3','Scontro ravvicinato'],['4','Colpire il comando'],['5','Logorare il nemico'],['6','Dominare il centro'],['7','Occupare rovine instabili'],['8','Aprire un corridoio logistico'],['boarding','Abbordaggio o interni confinati']].map(([v,t])=><option key={v} value={v}>{t}</option>)}
+        </select></label>
+        <label className="block">Missione concordata<select className={field} value={override} onChange={e=>{reset();change(e.target.value)}}>
+          <option value="">Consigliata · {BRIEFINGS[recommended][0]}</option>
+          {BRIEFINGS.map(([t],j)=><option value={j} key={t}>{j>=9?'ZM · ':''}{t}</option>)}
+        </select></label>
+      </div>
+      <article className="min-w-0 rounded border border-[#899994]/30 p-4 bg-[#0d141b] space-y-2">
+        <div className="text-xs text-[#98d6cf] font-mono-imp">{zm?'Zone Mortalis · PDF base':'Imperium at War'} · pag. {page}</div>
+        <h3 className="font-imperial text-xl text-[#efd49a]">{title}</h3>
+        <p>{summary}</p>
+        <p>{zm?'1.500 punti · 48″ × 48″ · 5 turni':'3.000 punti · 72″ × 48″ · 5 turni, sesto con 4+'}</p>
+        <p>{zm?'Schieramento della missione. Usa le regole del PDF Zone Mortalis.':'Schieramento suggerito · '+deployment}</p>
+        {flexible&&<select className={field} aria-label="Variante di punteggio" value={variant} onChange={e=>{setVariant(e.target.value);score(['','','',''])}}><option>Escalation</option><option value="Hammerblow">Hammerblow · previo accordo</option></select>}
+        <p className="text-xs text-[#b8c5d2]">Usa obiettivi, secondari e regole speciali della scheda indicata. Gli abbinamenti geografici sono proposte di campagna.</p>
+      </article>
+    </div>
+    <div className="grid gap-2 grid-cols-2 sm:grid-cols-4">
+      {['A · Primari','A · Secondari','B · Primari','B · Secondari'].map((l,k)=><label key={l}>{l}<input className={field} inputMode="numeric" maxLength={5} value={scores[k]} placeholder="PV" onChange={e=>{const v=e.target.value;if(/^\d*$/.test(v))score(scores.map((s,j)=>j===k?v:s))}}/></label>)}
+    </div>
+    <p role="status" className="text-[#efd49a]">{valid?'A '+a+' · B '+b+' — '+(a===b?'Pareggio':a>b?'Vittoria A':'Vittoria B'):'Inserisci tutti i PV, compresi gli zeri.'}</p>
+    <p className="text-xs text-[#b8c5d2]">A è l’attaccante. {sector?'Solo '+sector.name+' sarebbe in palio, previa convalida.':'L’intercettazione lascia invariato il controllo territoriale.'}</p>
+  </details>;
+}
+
 function CommandBoard({data}){
   const [board,show]=useState(null);
   const [busy,wait]=useState(false);
@@ -1889,7 +1991,7 @@ function CommandBoard({data}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.5.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.5.1</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -1898,6 +2000,7 @@ function CommandBoard({data}){
         {[['Flotte',fleets.length],['Richieste Warp',pending.length],['Giocatori',players.length],['Senza dinastia',players.filter(p=>!p.house).length]].map(([label,n])=>
           <div className={panel} key={label}><strong className="text-2xl font-imperial text-[#e6c987]">{n}</strong> · {label}</div>)}
       </div>
+      <BriefingDesk data={data} fleets={fleets}/>
       <div className={panel}>
         <h3 className={gold}>Salti Warp in attesa</h3>
         {!pending.length&&<p className="text-[#b2bccc]">Nessuna richiesta da arbitrare.</p>}
@@ -2326,7 +2429,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.5.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.5.1 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
