@@ -1671,7 +1671,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.7.1 · {state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.8.0 · {state}
         {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
       </div>
@@ -1776,7 +1776,7 @@ export default function App() {
         {activeTab==='command'&&role==='admin'&&<CommandBoard reload={load} key={session.userId} data={data}/>}
         {activeTab==='strategy'&&isLoggedIn&&<Strategy reload={load} key={session.userId||role} data={data} session={session} go={nodeId=>{setSelectedNodeId(nodeId);setActiveTab('map')}}/>}
         {activeTab === 'map' && (
-          <StarMapSection mine={session?.dynastyId} onEngage={()=>setActiveTab('engagements')}
+          <StarMapSection key={JSON.stringify([session?.userId,role,session?.dynastyId])} session={session} onEngage={()=>setActiveTab('engagements')}
             data={data}
             setData={setData}
             role={role}
@@ -2448,7 +2448,7 @@ function Engagements({data,session,done}){
   finally{if(n===seq.current)wait(false)}
  }
  useEffect(()=>{send();return ()=>{seq.current++}},[data.revision]);
- const contacts=(board?.contacts||[]).filter(c=>!board.cases.some(e=>e.site===c.site&&[e.a,e.b].includes(c.a)&&[e.a,e.b].includes(c.b)));
+ const contacts=(board?.contacts||[]).filter(c=>gm||(session.dynastyId===c.a&&c.fa)||(session.dynastyId===c.b&&c.fb)).filter(c=>!board.cases.some(e=>e.site===c.site&&[e.a,e.b].includes(c.a)&&[e.a,e.b].includes(c.b)));
  return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className={heading160}>Ingaggi · Coronid</h2><button className={btn160} onClick={()=>send()}>Aggiorna ingaggi</button></div>
  {(busy||msg)&&<p className="sticky top-1 z-10 p-2 text-[#efd49a] bg-[#191f29]" role="status">{busy?'Sincronizzazione…':msg}</p>}
@@ -2456,6 +2456,7 @@ function Engagements({data,session,done}){
  {board?.positions&&board.cases.map(e=><Case160 positions={board.positions||[]} mine={session.dynastyId} user={session.userId} key={e.id+(e.phase==='review'?e.version:JSON.stringify(e.report))} e={e} data={data} node={node(e.site)} gm={gm} name={name} send={send}/>)}
  {gm&&board?.positions&&<Manual170 data={data} positions={board.positions||[]} send={send} name={name}/>}
  <h3 className={heading160}>Contatti disponibili</h3>
+ {!gm&&<p className="text-teal-200">Sono visibili i contatti della tua flotta, gli ingaggi della tua dinastia e gli inviti ricevuti. Gli altri scontri compaiono nelle cronache dopo la pubblicazione.</p>}
  <p>Il contatto è automatico. A prende l’iniziativa. Per invadere occorre una flotta sul nodo e un settore di B come bersaglio. Per una Megabattle apri lo scontro tra i comandanti. Il GM può poi invitare le altre dinastie e convalidare l’esito.</p>
  {board&&!contacts.length&&<p className="text-gray-400">Nessun nuovo contatto. Puoi preparare una partita qui sotto.</p>}
  {board?.positions&&contacts.map(c=><Contact170 key={JSON.stringify([c.site,c.a,c.b,c.fa,c.fb])} pair={c} gm={gm} mine={session.dynastyId} node={node(c.site)} name={name} send={send}/>)}
@@ -2583,7 +2584,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.7.1</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.8.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -2678,6 +2679,7 @@ function Strategy({data,session,go,reload}){
   const id=house?.id;
   const name=k=>k==='neutral'?'Neutrale':houses.find(h=>h.id===k)?.name||k||'—';
   const place=k=>nodes.find(n=>n.id===k)?.name||k||'—';
+  const intel=useOculus180(data,nodes,session,session.dynastyId,gm,result,false);
   const fleet=result?.fleets.find(f=>f.house===id);
   const from=nodes.find(n=>n.id===fleet?.location);
   const direct=from?.connections.includes(dest);
@@ -2726,6 +2728,7 @@ function Strategy({data,session,go,reload}){
       </select>
       {supabase&&<button className={field} disabled={busy} onClick={()=>send()}>{busy?'Sincronizzazione…':'Aggiorna ordini e registro'}</button>}
     </div>
+    {supabase&&!gm&&<Oculus180 intel={intel} data={data} observer={session.dynastyId} full={false} jump={go}/>}
     {!supabase&&<p>Modalità locale. Ordini e registro richiedono Supabase.</p>}
     {message&&<p role="status" className={field}>{message}</p>}
     {gm&&result?.fleets.some(f=>f.pending)&&<div className={card}>
@@ -2817,7 +2820,7 @@ function plotSector(nodes, width, height, zoom, pan, selectedId) {
   return {points,labels,scale,cx,cy,origin:[px(50),py(50)]};
 }
 
-function SectorChart({nodes,selected,select,controller,tier,fleets=[],sites=[],mine}){
+function SectorChart({nodes,selected,select,controller,tier,fleets=[],sites=[],signals=new Set(),mine}){
   const [zoom,setZoom]=useState(1);
   const [pan,setPan]=useState({x:0,y:0});
   const [size,setSize]=useState({width:760,height:480});
@@ -2916,6 +2919,7 @@ function SectorChart({nodes,selected,select,controller,tier,fleets=[],sites=[],m
             <g transform="scale(1.43)"><MapNodeIconSVG category={p.nodeCategory} color={ctrl.color==='#9CA3AF'?'#c6d4df':ctrl.color} isPreview/></g>
             {docked.some(f=>f.house===mine)&&<circle r="28" fill="none" stroke="#90ffee" strokeWidth="2"/>}
             {docked.slice(0,3).map((f,i)=><path key={f.house} transform={'translate('+(-20+i*10)+' -19)'} d="M0 -9L5 5L0 2L-5 5Z" stroke="#05080e" fill={f.color||'#92dcd7'}/>)}
+            {signals.has(p.id)&&<g transform="translate(20 -19)" aria-label="Presenza rilevata"><path d="M0 -12L12 0L0 12L-12 0Z" fill="#382714" stroke="#ffd484" strokeWidth="1.5"/><text y="4" textAnchor="middle" fill="#ffdd90" fontSize="13">?</text></g>}
             {sites.includes(p.id)&&<g transform="translate(-29 2)" aria-label="Ingaggio aperto"><circle r="10" fill="#822b30"/><path d="M-5 -5L5 5M-5 5L5 -5M-5 2L-2 5M2 5L5 2" stroke="#ffdfa1" strokeWidth="1.7"/></g>}
             {count>0&&<g transform="translate(17,-16)" aria-label={count+' flotte'}>
               <circle r="10" fill="#92dcd7" stroke="#101720" strokeWidth="1.5"/>
@@ -2940,23 +2944,102 @@ function SectorChart({nodes,selected,select,controller,tier,fleets=[],sites=[],m
   </>;
 }
 
-function StarMapSection({ mine,onEngage,data, setData, role, selectedNodeId, setSelectedNodeId, onOpenAddNode, onDeleteNode, onSelectBattle, showToast }) {
+export function scan180(nodes,chart,observer,full,cases=[]){
+ const all=chart?.fleets||[];
+ const home=observer&&nodes.find(n=>n.id===all.find(f=>f.house===observer)?.location);
+ const near=new Set(home?.connections||[]);
+ const signals=new Set();
+ if(!full)for(const f of all)if(near.has(f.location))signals.add(f.location);
+ const visible=full?all:home?all.filter(f=>f.location===home.id):[];
+ const sites=full?chart?.sites||[]:observer?[...new Set(cases.filter(e=>[e.a,e.b].includes(observer)||e.plan?.team?.roster?.some(m=>m.house===observer)).map(e=>e.site))]:[];
+ return {home,near,signals,visible,sites};
+}
+function useOculus180(data,nodes,session,observer,full,refresh,withCases){
+ const [chart,set]=useState(null),[memory,remember]=useState({}),[tick,again]=useState(0);
+ const key=JSON.stringify(['rw180',supabase?.supabaseUrl,session?.userId,session?.role,observer]);
+ const enabled=supabase&&session?.userId&&(full||observer);
+ useEffect(()=>{
+  let live=true,running=false;
+  set(null);
+  if(!enabled)return;
+  async function load(){
+   if(document.hidden||running)return;
+   running=true;
+   try{
+    const [r,eng]=await Promise.all([supabase.rpc('rw_chart170'),withCases&&!full?Promise.resolve(supabase.rpc('rw_engage',{cmd:'read',p:{},rev:data.revision})).catch(()=>null):null]);
+    if(!live)return;
+    if(r.error||!Array.isArray(r.data?.fleets))throw Error();
+    const at=Date.now();
+    const scan=scan180(nodes,r.data,observer,full,eng?.data?.cases);
+    if(!full&&observer){
+     let prior={},saved=true;
+     try{prior=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{saved=false}
+     const records=Object.fromEntries(data.dynasties.filter(d=>d.id!==observer).map(d=>{
+      const f=scan.visible.find(f=>f.house===d.id);
+      const old=prior[d.id];
+      return [d.id,f?{site:f.location,at}:Number.isFinite(old?.at)&&nodes.some(n=>n.id===old.site)?old:null];
+     }));
+     try{localStorage.setItem(key,JSON.stringify(records))}catch{saved=false}
+     remember({key,records,saved});
+    }
+    set({key,scan,at,partial:withCases&&!full&&!Array.isArray(eng?.data?.cases)});
+   }catch{if(live)set({key,error:true})}finally{running=false}
+  }
+  load();
+  const id=setInterval(load,45000);document.addEventListener('visibilitychange',load);
+  return ()=>{live=false;clearInterval(id);document.removeEventListener('visibilitychange',load)};
+ },[key,full,enabled,data.revision,tick,refresh,withCases,nodes]);
+ const current=enabled&&chart?.key===key?chart:null;
+ const scan=current?.scan||scan180(nodes,null,null,false);
+ const history=Object.entries(memory.key===key&&!full?memory.records||{}:{}).filter(([id,v])=>v&&!scan.visible.some(f=>f.house===id)).sort((a,b)=>b[1].at-a[1].at);
+ return {...scan,current,history,saved:memory.key!==key||memory.saved,reload:()=>again(x=>x+1)};
+}
+function Oculus180({intel,data,observer,full,jump,children}){
+ const {home,visible,current,signals,history,saved}=intel;
+ const house=id=>data.dynasties.find(d=>d.id===id)?.name;
+ const link=id=><button type="button" className="text-[#efd49a] underline underline-offset-2 text-left" onClick={()=>jump(id)}>{data.nodes.find(n=>n.id===id)?.name}</button>;
+ return <section className="bg-[#0d141b] border-y border-[#c5a059]/25 p-3 space-y-2 text-xs min-w-0">
+ <div className="flex items-center flex-wrap gap-2">
+ <h3 className="font-imperial text-[#e6c987] text-base">Oculus Imperialis</h3>
+ {children}
+ {(observer||full)&&<button type="button" className={btn160+' ml-auto'} onClick={intel.reload}>Aggiorna sensori</button>}
+ </div>
+ {!full&&!observer?<p>Assegna una dinastia per ricevere avvistamenti.</p>:!current?<p>Scansione in corso…</p>:current.error?<p role="alert">Sensori indisponibili. Aggiorna per riprovare.</p>:<>
+ <p className="text-gray-400">{full?'GM · Tutte le flotte e gli ingaggi':house(observer)} · {new Date(current.at).toLocaleTimeString('it-IT')}</p>
+ {current.partial&&<p>Ingaggi non sincronizzati. Ricarica la campagna.</p>}
+ {!full&&<>
+ <div className="grid gap-2 sm:grid-cols-2">
+ <div className="bg-[#122528] rounded p-3 space-y-1">
+ <h4 className="text-teal-200 font-semibold">Identificazione diretta</h4>
+ {home?<>{link(home.id)}{visible.map(f=><p key={f.house}>{house(f.house)}{f.house===observer?' · propria':''}</p>)}</>:<p>Flotta senza posizione assegnata</p>}</div>
+ <div className="bg-[#262116] rounded p-3 space-y-1">
+ <h4 className="text-amber-200 font-semibold">◇ Presenza rilevata</h4>
+ {[...signals].map(id=><div key={id}>{link(id)}</div>)}
+ {!signals.size&&<p>{home?'Nessun segnale sui nodi confinanti':'Scansione non disponibile'}</p>}
+ </div></div>
+ <details><summary className="cursor-pointer text-[#c5cddd]">Ultime posizioni note · {history.length}</summary>
+ <p className="text-gray-400 my-2">Avvistamenti passati registrati su questo browser. Le posizioni attuali restano ignote.</p>
+ {history.map(([id,v])=><p className="mt-1" key={id}>{house(id)} · {link(v.site)} · {new Date(v.at).toLocaleString('it-IT')}</p>)}
+ {!history.length&&<p>Nessun avvistamento precedente fuori portata.</p>}</details>
+ {!saved&&<p>Memoria locale non disponibile. Lo storico potrebbe andare perso.</p>}
+ </>}
+ </>}
+ </section>
+}
+
+function StarMapSection({ session,onEngage,data, setData, role:actualRole, selectedNodeId, setSelectedNodeId, onOpenAddNode, onDeleteNode, onSelectBattle, showToast }) {
   const nodes=useMemo(()=>normalizeRoutes(data.nodes),[data.nodes]);
   const selectedNode=nodes.find(n=>n.id===selectedNodeId)||nodes[0];
-  const [chart170,updateChart]=useState(null);
-  useEffect(()=>{
-   let live=true;
-   async function fetchChart(){
-    if(!supabase||role==='guest'||document.hidden)return;
-    try{const r=await supabase.rpc('rw_chart170');if(live)updateChart(r.error?{error:true}:r.data)}catch{if(live)updateChart({error:true})}
-   }
-   updateChart(null);fetchChart();
-   const timer=setInterval(fetchChart,45000);document.addEventListener('visibilitychange',fetchChart);
-   return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',fetchChart)};
-  },[role,mine,data.revision]);
-  const deployed=(role==='guest'?[]:chart170?.fleets||[]).map(f=>({...f,color:data.dynasties.find(d=>d.id===f.house)?.color||'#e3c587'}));
+  const [preview,simulate]=useState('');
+  const gm=actualRole==='admin',full=gm&&!preview;
+  const mine=gm?preview:session?.dynastyId;
+  const role=gm&&preview?'player':actualRole;
+  const intel=useOculus180(data,nodes,session,mine,full,null,true);
+  const chart170=intel.current;
+  const deployed=intel.visible.map(f=>({...f,color:data.dynasties.find(d=>d.id===f.house)?.color||'#e3c587'}));
   const stationed=deployed.filter(f=>f.location===selectedNode?.id);
-  const localBattle=chart170?.sites?.includes(selectedNode?.id);
+  const localBattle=intel.sites.includes(selectedNode?.id);
+  const direct=full||intel.home?.id===selectedNode?.id;
   const nodeBattles = data.battles.filter((b) => b.nodeId === selectedNode?.id);
 
   const getNodeController = node=>describeControl(data,node);
@@ -3045,7 +3128,7 @@ function StarMapSection({ mine,onEngage,data, setData, role, selectedNodeId, set
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.7.1 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.8.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -3055,7 +3138,14 @@ function StarMapSection({ mine,onEngage,data, setData, role, selectedNodeId, set
           )}
         </div>
 
-        <SectorChart nodes={nodes} selected={selectedNode} select={setSelectedNodeId} controller={getNodeController} tier={data.mapTier} fleets={deployed} sites={chart170?.sites||[]} mine={mine}/>
+        {role!=='guest'&&supabase&&<Oculus180 {...{intel,data,full}} observer={mine} jump={setSelectedNodeId}>
+        {gm&&<label className="min-w-0 flex-1 basis-52">Visualizza come dinastia
+        <select className={field160+' w-full'} value={preview} onChange={ev=>simulate(ev.target.value)}>
+        <option value="">GM · Visione completa</option>
+        {data.dynasties.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
+        {gm&&preview&&<button className={btn160} onClick={()=>simulate('')}>Torna alla vista GM</button>}
+        </Oculus180>}
+        <SectorChart nodes={nodes} selected={selectedNode} select={setSelectedNodeId} controller={getNodeController} tier={data.mapTier} fleets={deployed} sites={intel.sites} signals={intel.signals} mine={mine}/>
 
         <div className="px-4 py-3 bg-[#0F1218] border-t border-[#C5A059]/20 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-imp">
@@ -3105,13 +3195,13 @@ function StarMapSection({ mine,onEngage,data, setData, role, selectedNodeId, set
               </div>
             </div>
             {role!=='guest'&&chart170&&<div className="space-y-2 rounded border border-[#c5a059]/30 p-3 text-xs">
-             <h4 className="font-imperial text-[#efd49a]">Flotte sul nodo · {chart170.error?'—':stationed.length}</h4>
-             {chart170.error&&<p>Posizioni non disponibili. Verifica lo script 1.7.1.</p>}
+             <h4 className="font-imperial text-[#efd49a]">{chart170.error?'Sensori indisponibili':direct?'Flotte sul nodo · '+stationed.length:intel.signals.has(selectedNode.id)?'◇ Presenza rilevata':intel.near.has(selectedNode.id)?'Nessun segnale rilevato':'Fuori portata'}</h4>
+             {chart170.error&&<p>Posizioni non disponibili. Aggiorna i sensori.</p>}
              {stationed.map(f=><div key={f.house} className="flex items-start gap-2"><svg width="15" height="18" className="shrink-0" viewBox="-7 -9 14 18"><path d="M0 -8L6 7L0 4L-6 7Z" stroke="#eee0bf" fill={f.color}/></svg><div>
               <strong>{data.dynasties.find(d=>d.id===f.house)?.name}{mine===f.house?' · La tua flotta':''}</strong>
               {f.origin&&<p className="text-gray-400">Ultima rotta da {nodes.find(n=>n.id===f.origin)?.name||f.origin}</p>}
              </div></div>)}
-             {localBattle&&<button className={btn160} onClick={onEngage}>⚔ Ingaggio aperto · Vai agli ingaggi</button>}
+             {localBattle&&gm&&preview?<p>⚔ Ingaggio della dinastia · Anteprima della carta</p>:localBattle&&<button className={btn160} onClick={onEngage}>⚔ Ingaggio aperto · Vai agli ingaggi</button>}
             </div>}
             <p className="text-xs text-[#D1C9BA] leading-relaxed">{selectedNode.description}</p>
             <div className="space-y-2.5">
