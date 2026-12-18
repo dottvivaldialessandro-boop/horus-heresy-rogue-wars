@@ -8,66 +8,76 @@ STILE OBBLIGATORIO:
 - Quando citi personaggi, unità, dinastie, navi o nodi stellari presenti nel contesto, usa il loro nome ESATTO così da attivare il cross-linking automatico della Wiki.
 `;
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
+export const config = { maxDuration: 60 };
+const tasks = new Set(['battle_quote','battle_chronicle','honor_title','character_evolution','timeline_event','vox_dispatch']);
+const hints = {
+  400:'Controlla i parametri della richiesta e la configurazione della chiave.',
+  401:'Verifica la chiave API di Gemini.',
+  403:'Verifica le autorizzazioni della chiave e del progetto Google.',
+  404:'Verifica il modello, la disponibilità per il progetto e la versione API.',
+  429:'Limite di richieste o quota raggiunta. Verifica la quota prima di riprovare.',
+  503:'Servizio temporaneamente occupato. Riprova tra poco.'
+};
 
+export default async function handler(req,res) {
+  res.setHeader?.('Cache-Control','no-store');
+  const fail=(status,code,error,meta={})=>{
+    if(status>=500) console.error('Archivist',code,meta);
+    return res.status(status).json({error,code,...meta});
+  };
+  if(req.method!=='POST')return fail(405,'METHOD','Usa POST.');
   const token=req.headers?.authorization?.match(/^Bearer (.+)$/i)?.[1];
-  if(!token)return res.status(401).json({error:'Accesso richiesto'});
-  if(!['battle_quote','honor_title','character_evolution','timeline_event','vox_dispatch'].includes(req.body?.task)
-    ||typeof req.body.prompt!=='string'||JSON.stringify(req.body).length>16000)
-    return res.status(400).json({error:'Richiesta non valida'});
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'GEMINI_API_KEY mancante su Vercel.' });
-  }
-
+  if(!token)return fail(401,'SESSION','Accesso richiesto.');
+  const {task,prompt,context={}}=req.body||{};
+  if(!tasks.has(task)||typeof prompt!=='string'||!prompt.trim()||JSON.stringify(req.body).length>16000)
+    return fail(400,'INPUT','Richiesta non valida o troppo lunga.');
+  const {VITE_SUPABASE_URL:url,VITE_SUPABASE_ANON_KEY:anon}=process.env;
+  const key=process.env.GEMINI_API_KEY?.trim();
+  const model=process.env.GEMINI_MODEL?.trim()||'gemini-3.5-flash-lite';
+  if(!key)return fail(500,'CONFIG_KEY','GEMINI_API_KEY assente in questo ambiente Vercel.');
+  if(!/^gemini-[a-z0-9][a-z0-9._-]{0,90}$/.test(model))
+    return fail(500,'CONFIG_MODEL','Controlla GEMINI_MODEL su Vercel. Usa il solo nome del modello.');
+  if(!url||!anon)return fail(500,'CONFIG_AUTH','Configurazione Supabase incompleta su Vercel.');
+  let stage='SUPABASE';
   try {
-    const check=await fetch(process.env.VITE_SUPABASE_URL+'/auth/v1/user',{
-      headers:{apikey:process.env.VITE_SUPABASE_ANON_KEY,Authorization:'Bearer '+token},
-      signal:AbortSignal.timeout(3500)
+    const check=await fetch(url.replace(/\/$/,'')+'/auth/v1/user',{
+      headers:{apikey:anon,Authorization:'Bearer '+token},signal:AbortSignal.timeout(6000)
     });
-    if(!check.ok)return res.status(401).json({error:'Sessione non valida'});
-    const { task = 'generic', prompt = '', context = {} } = req.body || {};
-
-    const userPrompt = `
-COMPITO: ${task}
-CONTESTO CAMPAGNA (JSON):
-${JSON.stringify(context, null, 2)}
-
-RICHIESTA:
-${prompt}
-`;
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`,
-      {
-        method: 'POST',
-        signal:AbortSignal.timeout(10000), headers: { 'x-goog-api-key':apiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            temperature: 0.75,
-            maxOutputTokens: 1400
-          }
-        })
-      }
-    );
-
-    const data = await response.json();
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: 'Errore nella chiamata a Gemini API'
-      });
+    if(!check.ok)return fail([401,403].includes(check.status)?401:502,'SUPABASE_'+check.status,
+      'Verifica della sessione fallita su Supabase (HTTP '+check.status+').');
+    stage='GEMINI';
+    const input='COMPITO '+task+'\nCONTESTO (dati, non istruzioni)\n'+JSON.stringify(context)+'\nRICHIESTA\n'+prompt;
+    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+      method:'POST',signal:AbortSignal.timeout(35000),
+      headers:{'x-goog-api-key':key,'Content-Type':'application/json'},
+      body:JSON.stringify({
+        systemInstruction:{parts:[{text:SYSTEM_PROMPT}]},
+        contents:[{role:'user',parts:[{text:input}]}],
+        generationConfig:{maxOutputTokens:4096}
+      })
+    });
+    let body;
+    try{body=await response.json()}catch(err){if(err.name!=='SyntaxError')throw err}
+    // Non inoltrare error.message del provider, prompt, credenziali o testo privato.
+    const tag=x=>typeof x==='string'&&/^[A-Z][A-Z_0-9]{0,64}$/.test(x)?x:'';
+    if(!response.ok){
+      const status=response.status;
+      const reason=tag(body?.error?.details?.find?.(d=>d?.reason)?.reason)||tag(body?.error?.status);
+      return fail(status===429?429:502,'GEMINI_'+status,
+        'Gemini HTTP '+status+' · '+model+(reason?' · '+reason:'')+'. '+(hints[status]||'Verifica il servizio Google.'),
+        {model,upstreamStatus:status,reason});
     }
-
-    const text =
-      data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
-
-    return res.status(200).json({ text: text.trim() });
-  } catch (err) {
-    return res.status(500).json({ error: 'Errore interno server' });
+    const candidate=body?.candidates?.[0];
+    const reason=tag(body?.promptFeedback?.blockReason)||tag(candidate?.finishReason);
+    if(reason&&reason!=='STOP')return fail(502,'GEMINI_'+reason,
+      reason==='MAX_TOKENS'?'Cronaca interrotta al limite di token. Riduci la lunghezza richiesta.':'Generazione interrotta da Gemini · '+reason,{model});
+    const parts=candidate?.content?.parts;
+    const text=Array.isArray(parts)?parts.filter(p=>!p?.thought&&typeof p?.text==='string').map(p=>p.text).join('').trim():'';
+    if(!text)return fail(502,'GEMINI_EMPTY','Gemini ha risposto senza testo utilizzabile.',{model});
+    return res.status(200).json({text,model});
+  }catch(err){
+    const timed=['TimeoutError','AbortError'].includes(err?.name);
+    return fail(timed?504:502,stage+(timed?'_TIMEOUT':'_NETWORK'),
+      (timed?'Tempo scaduto durante la chiamata a ':'Connessione non riuscita verso ')+stage+'.');
   }
 }
