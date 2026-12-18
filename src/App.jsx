@@ -1958,6 +1958,58 @@ function Encounter160({c,node,send,name}){
  <button className={gold160} disabled={!valid160(plan)||(!sector&&kind==='invasion')} onClick={()=>send('open',{a:c.a,b:c.b,site:c.site,kind,sector,plan})}>Apri ingaggio</button></details>
 }
 function draftKey161(user,e){return 'rw.report.161.'+user+'.'+e.id}
+function rosterText(value){
+ return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+}
+function ParticipantPicker({data,sideA,sideB,selected,onChange,review=false}){
+ const [query,search]=useState(''),[side,chooseSide]=useState('all'),[kind,chooseKind]=useState('all'),[only,showSelected]=useState(false);
+ const chosen=new Set(selected);
+ const terms=rosterText(query).trim().split(/\s+/).filter(Boolean);
+ const rows=data.characters.flatMap(c=>{
+   const team=sideA.includes(c.dynastyId)?'A':sideB.includes(c.dynastyId)?'B':null;
+   if(review?!chosen.has(c.id):(!team||c.status!=='Attivo'))return [];
+   const house=data.dynasties.find(d=>d.id===c.dynastyId);
+   const formation=house?.subfactions?.find(f=>f.id===c.subfactionId)?.name;
+   return [{c,team,house:house?.name,formation}];
+ }).sort((a,b)=>String(a.team).localeCompare(String(b.team))||a.c.name.localeCompare(b.c.name,'it'));
+ const visible=rows.filter(({c,team,house,formation})=>{
+   if(side!=='all'&&team!==side||kind!=='all'&&(c.kind||'character')!==kind||only&&!chosen.has(c.id))return false;
+   const text=rosterText([c.name,c.role,c.bio,house,formation].join(' '));
+   return terms.every(t=>text.includes(t));
+ });
+ const count=t=>rows.filter(r=>r.team===t&&chosen.has(r.c.id)).length;
+ const active=rows.filter(r=>chosen.has(r.c.id)).map(r=>r.c.id);
+ function reset(){search('');chooseSide('all');chooseKind('all');showSelected(false)}
+ return <details className="min-w-0 rounded border border-[#c5a059]/30 p-3 bg-[#101318] text-sm">
+  <summary className="cursor-pointer text-[#efd49a]">Personaggi e unità presenti ({active.length}) · A {count('A')} / B {count('B')}</summary>
+  <div className="mt-3 space-y-2">
+   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+    <input className={field160+' lg:col-span-2 sm:col-span-2'} type="search" aria-label="Cerca partecipanti" placeholder="Cerca nome, ruolo, biografia, dinastia o sottofazione…" value={query} onChange={ev=>search(ev.target.value)} onKeyDown={ev=>{if(ev.key==='Enter')ev.preventDefault()}}/>
+    <select className={field160} aria-label="Schieramento dei partecipanti" value={side} onChange={ev=>chooseSide(ev.target.value)}>
+     <option value="all">Entrambi i lati</option><option value="A">Schieramento A</option><option value="B">Schieramento B</option>
+    </select>
+    <select className={field160} aria-label="Tipo di partecipante" value={kind} onChange={ev=>chooseKind(ev.target.value)}>
+     <option value="all">Tutti</option><option value="character">Personaggi</option><option value="unit">Unità</option>
+    </select>
+   </div>
+   <div className="flex items-center flex-wrap gap-3 text-xs">
+    <span aria-live="polite">{visible.length} di {rows.length} {review?'nel rapporto':'attivi'}</span>
+    {!review&&<label className="cursor-pointer"><input type="checkbox" checked={only} onChange={ev=>showSelected(ev.target.checked)}/> Solo selezionati</label>}
+    <button className="underline text-[#efd49a]" type="button" onClick={reset}>Azzera filtri</button>
+   </div>
+   <div className="max-h-64 overflow-auto grid sm:grid-cols-2 gap-1" key={JSON.stringify([query,side,kind,only])}>
+    {visible.map(({c,team,house,formation})=><label key={c.id} className={'flex min-w-0 gap-2 p-2 rounded border '+(chosen.has(c.id)?'bg-[#29261f] border-[#c5a059]/70':'border-[#353b44] cursor-pointer')}>
+     {!review&&<input type="checkbox" className="accent-[#c5a059]" checked={chosen.has(c.id)} onChange={ev=>onChange(ev.target.checked?[...active,c.id]:active.filter(id=>id!==c.id))}/>}
+     <span className="min-w-0 break-words"><span className="block text-[#efd49a]">{team} · {c.name}</span>
+     <span className="block text-xs text-[#c2c9d4]">{[c.kind==='unit'?'Unità':'Personaggio',c.role,formation].filter(Boolean).join(' · ')}</span>
+     <span className="block text-xs text-[#9faab8]">{house}{review&&c.status!=='Attivo'?' · Oggi in stato «'+c.status+'»':''}</span></span>
+    </label>)}
+   </div>
+   {!visible.length&&<p className="text-xs">{rows.length?'Nessuna corrispondenza. Prova ad azzerare i filtri.':review?'Nessun partecipante indicato.':'Nessun effettivo attivo per questi schieramenti.'}</p>}
+  </div>
+ </details>
+}
+
 function Case160({e,data,node,gm,name,send,user}){
  const locked=e.phase==='review', key=draftKey161(user,e);
  const [storageError,warnStorage]=useState(false);
@@ -1973,7 +2025,11 @@ function Case160({e,data,node,gm,name,send,user}){
  const old=saved||e.report||{};
  const [plan,set]=useState(e.plan),[s,score]=useState(old.scores||['','','','']);
  const [notes,write]=useState(old.notes||''),[story,edit]=useState(old.story||''),[title,titleSet]=useState(old.title||''),[date,dateSet]=useState(old.date||'014.M31');
- const [reason,why]=useState(''),[characters,mark]=useState(old.characters||[]),[thinking,think]=useState(false),[error,tell]=useState('');
+ const allowedIds=new Set(data.characters.filter(c=>c.status==='Attivo'&&[e.a,e.b].includes(c.dynastyId)).map(c=>c.id));
+ const [reason,why]=useState(''),[roster,mark]=useState(old.characters||[]);
+ const characters=useMemo(()=>locked?roster:roster.filter(id=>allowedIds.has(id)),[locked,roster,data.characters,e.a,e.b]);
+ const [omitted]=useState(()=>locked?0:roster.length-characters.length);
+ const [thinking,think]=useState(false),[error,tell]=useState('');
  useEffect(()=>set(e.plan),[e.version]);
  useEffect(()=>{
   if(!user)return;
@@ -2005,8 +2061,12 @@ function Case160({e,data,node,gm,name,send,user}){
  <Score160 s={s} set={score}/>
  <div className="grid sm:grid-cols-2 gap-2"><label>Titolo facoltativo<input className={field160} maxLength={200} value={title} onChange={ev=>titleSet(ev.target.value)}/></label>
  <label>Data imperiale<input className={field160} maxLength={60} value={date} onChange={ev=>dateSet(ev.target.value)}/></label></div>
- <details><summary className="cursor-pointer">Personaggi e unità presenti ({characters.length})</summary>
- <div className="max-h-44 overflow-auto">{data.characters.filter(c=>[e.a,e.b].includes(c.dynastyId)).map(c=><label className="block p-1" key={c.id}><input type="checkbox" checked={characters.includes(c.id)} onChange={ev=>mark(ev.target.checked?[...characters,c.id]:characters.filter(id=>id!==c.id))}/> {c.dynastyId===e.a?'A':'B'} · {c.name}</label>)}</div></details>
+ </fieldset>
+ {omitted>0&&<p className="text-amber-200">Partecipanti non disponibili rimossi dalla bozza · {omitted}. Verifica la cronaca prima di inviare.</p>}
+ <fieldset className="min-w-0" disabled={thinking}>
+ <ParticipantPicker data={data} sideA={[e.a]} sideB={[e.b]} selected={characters} onChange={mark} review={locked}/>
+ </fieldset>
+ <fieldset disabled={locked||thinking} className="space-y-3 min-w-0">
  <label className="block">Appunti · testo o punti elenco<textarea rows={4} maxLength={6500} className={field160} value={notes} onChange={ev=>write(ev.target.value)}/></label>
  {!locked&&<button className={btn160} disabled={!notes.trim()||!result} onClick={narrate}>{thinking?'Archivista al lavoro…':'Genera cronaca con IA'}</button>}
  {error&&<p role="alert">{error}</p>}
@@ -2175,7 +2235,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.6.1</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.6.2</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -2614,7 +2674,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.6.1 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.6.2 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -3278,7 +3338,7 @@ function CharactersSection({
   const [formation,setFormation]=useState('all');
   const formations=data.dynasties.filter(d=>filterDynasty==='all'||d.id===filterDynasty)
     .flatMap(d=>d.subfactions.map(sf=>({...sf,dynasty:d.name})));
-  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const normalize=rosterText;
   const terms=normalize(query).trim().split(/\s+/);
   const filteredChars = data.characters.filter((c) => {
     const kind = c.kind || 'character';
@@ -4287,7 +4347,8 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
 
   const sides=[commanderA,...alliesA,commanderB,...alliesB];
   const duplicate=sides.some(x=>!x)||new Set(sides).size!==sides.length || (session?.role==='player'&&!sides.includes(session.dynastyId));
-  const eligible=data.characters.filter(c=>sides.includes(c.dynastyId));
+  const eligible=data.characters.filter(c=>sides.includes(c.dynastyId)&&c.status==='Attivo');
+  const present=selectedCharIds.filter(id=>eligible.some(c=>c.id===id));
   const isMegabattle = alliesA.length > 0 || alliesB.length > 0;
   const availableNodes = useMemo(
     () => getContactNodesForBattle(data.nodes, [commanderA, ...alliesA], [commanderB, ...alliesB], isMegabattle, realDynastyIds),
@@ -4423,19 +4484,14 @@ function BattleWizardModal({ session, data, onClose, onCreate }) {
 
         {data.characters.length > 0 && (
           <div className="space-y-2">
-            <label className="block text-[#C5A059]">Personaggi & Unità Presenti</label>
-            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded bg-[#0F1115] border border-[#C5A059]/20">
-              {eligible.map((c) => {
-                const sel = selectedCharIds.includes(c.id);
-                return (
-                  <button key={c.id} type="button" onClick={() => { setSelectedCharIds((prev) => (prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id])); }} className={`px-2 py-1 rounded text-[11px] border ${sel ? 'bg-[#C5A059] text-[#0F1115] border-[#C5A059] font-semibold' : 'bg-[#161920] text-[#D1C9BA] border-[#C5A059]/25'}`}>{c.name}</button>
-                );
-              })}
-            </div>
-            {selectedCharIds.length > 0 && (
+            <ParticipantPicker data={data} sideA={[commanderA,...alliesA]} sideB={[commanderB,...alliesB]} selected={present} onChange={ids=>{
+              setSelectedCharIds(ids);
+              setCharStatusUpdates(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>ids.includes(id))));
+            }}/>
+            {present.length > 0 && (
               <div className="p-2.5 rounded bg-[#101318] border border-[#C5A059]/25 space-y-1.5">
                 <div className="text-[11px] text-[#E6C987] font-semibold">Esito Personaggi / Unità (Ferite o Caduti)</div>
-                {selectedCharIds.map((cid) => {
+                {present.map((cid) => {
                   const ch = eligible.find((x) => x.id === cid);
                   if (!ch) return null;
                   return (
