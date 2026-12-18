@@ -17,18 +17,22 @@ import {
 async function callArchivistAI(task, prompt, context = {}, fallbackText = '') {
   try {
     const token=(await supabase?.auth.getSession())?.data?.session?.access_token;
-    if(!token) throw new Error('Offline');
-    const res = await fetch('/api/archivist', {
-      method: 'POST',
-      signal:AbortSignal.timeout(16000), headers: {Authorization:'Bearer '+token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task, prompt, context })
+    if(!token)return {text:fallbackText,isLiveAI:false,error:'Sessione assente. Accedi di nuovo.'};
+    const res=await fetch('/api/archivist',{
+      method:'POST',signal:AbortSignal.timeout(48000),
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({task,prompt,context})
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    if (json?.text && json.text.trim()) return { text: json.text.trim(), isLiveAI: true };
-    throw new Error('Risposta IA vuota');
-  } catch {
-    return { text: fallbackText, isLiveAI: false };
+    let json;
+    try{json=await res.json()}catch(err){if(err.name!=='SyntaxError')throw err}
+    if(res.ok&&typeof json?.text==='string'&&json.text.trim())
+      return {text:json.text.trim(),isLiveAI:true,model:json.model};
+    const info=typeof json?.error==='string'?json.error.slice(0,350):
+      res.status===404?'Percorso /api/archivist assente nel deployment.':'Risposta inattesa da Vercel.';
+    return {text:fallbackText,isLiveAI:false,error:(json?.code||'HTTP '+res.status)+' · '+info};
+  }catch(err){
+    return {text:fallbackText,isLiveAI:false,error:['TimeoutError','AbortError'].includes(err?.name)?
+      'Timeout del browser durante la generazione.':'Connessione all’Archivista non riuscita.'};
   }
 }
 
@@ -1953,20 +1957,40 @@ function Encounter160({c,node,send,name}){
  <Brief160 plan={plan} set={set}/>
  <button className={gold160} disabled={!valid160(plan)||(!sector&&kind==='invasion')} onClick={()=>send('open',{a:c.a,b:c.b,site:c.site,kind,sector,plan})}>Apri ingaggio</button></details>
 }
-function Case160({e,data,node,gm,name,send}){
- const locked=e.phase==='review', old=e.report||{};
+function draftKey161(user,e){return 'rw.report.161.'+user+'.'+e.id}
+function Case160({e,data,node,gm,name,send,user}){
+ const locked=e.phase==='review', key=draftKey161(user,e);
+ const [storageError,warnStorage]=useState(false);
+ const [saved]=useState(()=>{
+  if(locked||!user)return null;
+  try{
+   const d=JSON.parse(sessionStorage.getItem(key));
+   if(d?.version===e.version&&Array.isArray(d.scores)&&d.scores.length===4&&
+      Array.isArray(d.characters)&&['title','date','story','notes'].every(k=>typeof d[k]==='string'))return d;
+  }catch{}
+  return null;
+ });
+ const old=saved||e.report||{};
  const [plan,set]=useState(e.plan),[s,score]=useState(old.scores||['','','','']);
  const [notes,write]=useState(old.notes||''),[story,edit]=useState(old.story||''),[title,titleSet]=useState(old.title||''),[date,dateSet]=useState(old.date||'014.M31');
  const [reason,why]=useState(''),[characters,mark]=useState(old.characters||[]),[thinking,think]=useState(false),[error,tell]=useState('');
  useEffect(()=>set(e.plan),[e.version]);
+ useEffect(()=>{
+  if(!user)return;
+  try{
+   if(locked)sessionStorage.removeItem(key);
+   else sessionStorage.setItem(key,JSON.stringify({version:e.version,scores:s,notes,story,title,date,characters}));
+   warnStorage(false);
+  }catch{warnStorage(true)}
+ },[locked,key,e.version,user,s,notes,story,title,date,characters]);
  const dirty=JSON.stringify(e.plan)!==JSON.stringify(plan), ref={id:e.id,version:e.version};
  const target=node?.subUnits?.find(x=>x.id===e.sector)?.name||e.sector;
  const result=verdict160(s);
  async function narrate(){
   if(story&& !window.confirm('Sostituire la bozza della cronaca?'))return;
   think(true);tell('');
-  const r=await callArchivistAI('timeline_event','Scrivi una cronaca militare in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:name(e.a),B:name(e.b),esito:result?.text,missione:plan.mission,appunti:notes});
-  if(r.isLiveAI)edit(r.text);else tell('Archivista non disponibile. Gli appunti sono intatti e puoi scrivere la cronaca a mano.');
+  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:name(e.a),B:name(e.b),esito:result?.text,missione:plan.mission,appunti:notes});
+  if(r.isLiveAI)edit(r.text);else tell(r.error+' Gli appunti e la cronaca precedente restano disponibili.');
   think(false);
  }
  return <article className={card160}>
@@ -1987,7 +2011,7 @@ function Case160({e,data,node,gm,name,send}){
  {!locked&&<button className={btn160} disabled={!notes.trim()||!result} onClick={narrate}>{thinking?'Archivista al lavoro…':'Genera cronaca con IA'}</button>}
  {error&&<p role="alert">{error}</p>}
  <label className="block">Cronaca dello scontro<textarea rows={5} className={field160} maxLength={14000} value={story} onChange={ev=>edit(ev.target.value)}/></label>
- {!locked&&<><p className="text-xs">Se la cronaca è vuota saranno pubblicati gli appunti. Salva il piano prima di inviare. Le bozze del rapporto restano locali fino all’invio.</p>
+ {!locked&&<><p className="text-xs">Se la cronaca è vuota saranno pubblicati gli appunti. Salva il piano prima di inviare. {storageError?'Salvataggio locale non disponibile. Copia gli appunti prima di ricaricare.':'Bozza salvata in questa scheda fino all’invio o alla chiusura.'}</p>
  <button className={gold160} disabled={dirty||!result} onClick={()=>send('submit',{...ref,scores:s,notes,story,title,date,characters})}>Invia al GM</button></>}
  </fieldset>
  {gm&&<div className="space-y-2 border-t border-[#c5a059]/30 pt-3">
@@ -2009,6 +2033,9 @@ function Engagements({data,session,done}){
    const {data:next,error}=await supabase.rpc('rw_engage',{cmd,p,rev:data.revision});
    if(n!==seq.current)return;
    if(error)throw error;
+   if(['submit','cancel','confirm'].includes(cmd)){
+    try{sessionStorage.removeItem(draftKey161(session.userId,p))}catch{}
+   }
    if(cmd==='confirm'){done('eng-'+p.id);return}
    show(next);tell(({open:'Ingaggio aperto',submit:'Rapporto inviato al GM',plan:'Piano aggiornato',return:'Rettifica richiesta',cancel:'Ingaggio annullato'})[cmd]||'');
   }catch(err){if(n===seq.current)tell(err.code==='PGRST202'?'Installa la migrazione SQL 1.6.0.':err.message||'Errore di rete')}
@@ -2019,7 +2046,7 @@ function Engagements({data,session,done}){
  return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className={heading160}>Ingaggi · Coronid</h2><button className={btn160} onClick={()=>send()}>Aggiorna ingaggi</button></div>
  {(busy||msg)&&<p className="sticky top-1 z-10 p-2 text-[#efd49a] bg-[#191f29]" role="status">{busy?'Sincronizzazione…':msg}</p>}
- {board?.cases.map(e=><Case160 key={e.id+(e.phase==='review'?e.version:JSON.stringify(e.report))} e={e} data={data} node={node(e.site)} gm={gm} name={name} send={send}/>)}
+ {board?.cases.map(e=><Case160 user={session.userId} key={e.id+(e.phase==='review'?e.version:JSON.stringify(e.report))} e={e} data={data} node={node(e.site)} gm={gm} name={name} send={send}/>)}
  <h3 className={heading160}>Contatti disponibili</h3>
  <p>Il contatto è automatico. A prende l’iniziativa. Per invadere occorre una flotta sul nodo e un settore di B come bersaglio. Solo il GM convalida i risultati.</p>
  {board&&!contacts.length&&<p className="text-gray-400">Nessun nuovo contatto. Puoi preparare una partita qui sotto.</p>}
@@ -2148,7 +2175,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.6.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.6.1</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -2587,7 +2614,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.6.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.6.1 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
