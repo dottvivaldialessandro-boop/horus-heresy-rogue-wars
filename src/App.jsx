@@ -1365,7 +1365,7 @@ export default function App() {
   }, [snapshots]);
 
   const [activeTab, setActiveTab] = useState('map');
-  useEffect(()=>{if(!isLoggedIn&&activeTab==='strategy')setActiveTab('map')},[isLoggedIn,activeTab]);
+  useEffect(()=>{if((!isLoggedIn&&activeTab==='strategy')||(role!=='admin'&&activeTab==='command'))setActiveTab('map')},[role,isLoggedIn,activeTab]);
   const [selectedNodeId, setSelectedNodeId] = useState(() => data.nodes[0]?.id || '');
   const [selectedDynastyId, setSelectedDynastyId] = useState(() => data.dynasties[0]?.id || '');
   const [selectedBattleId, setSelectedBattleId] = useState(() => data.battles[0]?.id || '');
@@ -1483,7 +1483,8 @@ export default function App() {
     { id: 'characters', label: 'OdB', fullLabel: 'Personaggi & Unità', icon: Users },
     { id: 'timeline', label: 'Cronologia', fullLabel: 'Cronologia', icon: Clock },
     { id: 'vox', label: 'Vox', fullLabel: 'Dispacci Vox', icon: Radio },
-    ...(isLoggedIn?[{id:'strategy',label:'Strategia',fullLabel:'Strategia',icon:Shield}]:[])
+    ...(isLoggedIn?[{id:'strategy',label:'Strategia',fullLabel:'Strategia',icon:Shield}]:[]),
+    ...(role==='admin'?[{id:'command',label:'Plancia GM',fullLabel:'Plancia GM',icon:Compass}]:[])
   ];
 
   return (
@@ -1587,6 +1588,7 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+        {activeTab==='command'&&role==='admin'&&<CommandBoard key={session.userId} data={data}/>}
         {activeTab==='strategy'&&isLoggedIn&&<Strategy key={session.userId||role} data={data} session={session} go={nodeId=>{setSelectedNodeId(nodeId);setActiveTab('map')}}/>}
         {activeTab === 'map' && (
           <StarMapSection
@@ -1821,6 +1823,150 @@ function MapNodeIconSVG({ category, color, isPreview = false }) {
   );
 }
 
+function describeControl(data,node){
+    const subUnits = node.subUnits || [];
+    if (!subUnits.length) return { label: 'Neutrale', color: '#9CA3AF', contested: false };
+    const unique = Array.from(new Set(subUnits.map((su) => su.controllerId || 'neutral')));
+    if (unique.length === 1 && unique[0] === 'neutral') return { label: 'Neutrale', color: '#9CA3AF', contested: false };
+    if (unique.length === 1 && unique[0] !== 'neutral') {
+      const dyn = data.dynasties.find((d) => d.id === unique[0]);
+      return { label: dyn?.name || 'Controllato', color: dyn?.color || '#C5A059', contested: false };
+    }
+    return { label: 'Conteso', color: '#DC2626', contested: true };
+  };
+
+function CommandBoard({data}){
+  const [board,show]=useState(null);
+  const [busy,wait]=useState(false);
+  const [message,tell]=useState('');
+  const [nodeId,select]=useState('');
+  const [playerId,choose]=useState('');
+  const [target,setTarget]=useState('');
+  const [query,search]=useState('');
+  const [map,toggle]=useState(false);
+  const seq=useRef(0);
+  const nodes=useMemo(()=>normalizeRoutes(data.nodes),[data.nodes]);
+  const fleets=board?.fleets||[],players=board?.players||[];
+  const name=k=>data.dynasties.find(h=>h.id===k)?.name||k;
+  const place=k=>nodes.find(n=>n.id===k)?.name||'Base da assegnare';
+  const player=players.find(p=>p.id===playerId);
+  const who=p=>(p.label||'Giocatore')+' · '+p.id.slice(-8);
+  const selected=nodes.find(n=>n.id===nodeId)||nodes.find(n=>fleets.some(f=>f.location===n.id))||nodes[0];
+  const pending=fleets.filter(f=>f.pending);
+  const free=fleets.filter(f=>!f.taken&&!f.owner&&!f.pending);
+  const linked=fleets.find(f=>f.house===player?.house);
+  const residents=k=>fleets.filter(f=>f.location===k);
+  const panel='rounded-lg bg-[#151a22] border border-[#c5a059]/30 p-4 space-y-3 min-w-0 break-words';
+  const gold='font-imperial text-lg text-[#e6c987]';
+  const control='text-sm p-2 min-w-0 max-w-full rounded border border-[#c5a059]/40 bg-[#0f131a] text-[#eee1cb] disabled:opacity-50';
+  const primary='rounded px-3 py-2 font-semibold text-[#101318] bg-[#d2b16b] disabled:opacity-50';
+  async function fetchBoard(op='read',f=null){
+    if(!supabase)return;
+    const ticket=++seq.current;
+    wait(true);tell('');
+    let decided=false;
+    try{
+      if(f){
+        const {error}=await supabase.rpc('rw_strategy',{cmd:op,d:f.house,dest:f.pending,ver:f.token,rev:data.revision,prior:null});
+        if(error)throw error;
+        decided=true;
+      }
+      const {data:next,error}=await supabase.rpc('rw_command_board',{
+        op:f?'read':op,player_id:!f&&op!=='read'?playerId:null,
+        house_id:op==='link'?target:op==='unlink'?player.house:null,expected:data.revision
+      });
+      if(error)throw error;
+      if(ticket!==seq.current)return;
+      show(next);setTarget('');
+      tell(({approve:'Salto approvato.',reject:'Salto respinto.',link:'Comando assegnato. Il giocatore deve ricaricare la pagina.',unlink:'Comando revocato. Il giocatore deve ricaricare la pagina.'})[op]||'');
+    }catch(error){
+      if(ticket!==seq.current)return;
+      show(null);setTarget('');
+      tell((decided?'Decisione salvata. ':'')+(error.code==='PGRST202'?'Verifica l’installazione dello script SQL 1.5.0.':error.message||'Errore di rete. Aggiorna la plancia.'));
+    }finally{if(ticket===seq.current)wait(false)}
+  }
+  useEffect(()=>{fetchBoard();return ()=>{seq.current++}},[data.revision]);
+  if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
+  return <section className="space-y-4 text-sm">
+    <div className="flex items-center justify-between flex-wrap gap-3">
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.5.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
+    </div>
+    {message&&<div role="status" className={control}>{message}</div>}
+    {board&&<>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[['Flotte',fleets.length],['Richieste Warp',pending.length],['Giocatori',players.length],['Senza dinastia',players.filter(p=>!p.house).length]].map(([label,n])=>
+          <div className={panel} key={label}><strong className="text-2xl font-imperial text-[#e6c987]">{n}</strong> · {label}</div>)}
+      </div>
+      <div className={panel}>
+        <h3 className={gold}>Salti Warp in attesa</h3>
+        {!pending.length&&<p className="text-[#b2bccc]">Nessuna richiesta da arbitrare.</p>}
+        {pending.map(f=><div key={f.house} className="flex flex-wrap gap-3 items-center border-t border-[#c5a059]/20 pt-3">
+          <div className="flex-1 min-w-[160px]"><strong>{name(f.house)}</strong><p>{place(f.location)} → {place(f.pending)}</p></div>
+          {['approve','reject'].map(op=>{
+            const label=op==='approve'?'Approva':'Respingi';
+            return <button key={op} disabled={busy} className={op==='approve'?primary:control} onClick={()=>{
+              if(window.confirm(label+' il salto di '+name(f.house)+' da '+place(f.location)+' verso '+place(f.pending)+'?'))fetchBoard(op,f)
+            }}>{label}</button>
+          })}
+        </div>)}
+      </div>
+      <div className="flex flex-wrap gap-3 items-center">
+        <h3 className={gold}>Dislocazione delle flotte</h3>
+        <input type="search" className={control+' flex-1'} placeholder="Cerca dinastia o nodo" value={query} onChange={e=>search(e.target.value)}/>
+        <button className={control} onClick={()=>toggle(!map)}>{map?'Chiudi carta':'Mostra carta GM'}</button>
+      </div>
+      {map&&selected&&<div className="rounded-lg overflow-hidden border border-[#c5a059]/30">
+        <SectorChart nodes={nodes} selected={selected} select={select} controller={n=>describeControl(data,n)} tier={data.mapTier} fleets={fleets}/>
+        <div className="bg-[#171e27] p-3"><strong className="text-[#92dcd7]">Flotte a {selected.name}</strong> · {residents(selected.id).map(f=>name(f.house)).join(' · ')||'Nessuna'}</div>
+      </div>}
+      <div className="grid lg:grid-cols-5 gap-4">
+        <div className={panel+' lg:col-span-3'}>
+          {!fleets.length&&<p>Nessuna flotta registrata.</p>}
+          {fleets.filter(f=>(name(f.house)+' '+place(f.location)).toLowerCase().includes(query.trim().toLowerCase())).map(f=>{
+            const commander=players.find(p=>p.house===f.house);
+            return <article key={f.house} className="border-b border-[#c5a059]/20 pb-3 space-y-1">
+              <h4 className="font-imperial text-base text-[#f3dfb1]">{name(f.house)}</h4>
+              <button disabled={!f.location} className="text-left text-[#92dcd7] underline underline-offset-4" onClick={()=>{select(f.location);toggle(true)}}>{place(f.location)}</button>
+              <p>{commander?who(commander):f.owner||f.taken?'Verifica associazione':'Gestione GM'} · {f.pending?'In attesa di salto':'Nessun salto pendente'}</p>
+            </article>
+          })}
+        </div>
+        <div className={panel+' lg:col-span-2'}>
+          <h3 className={gold}>Gestione giocatori</h3>
+          {!players.length?<p>Nessun profilo giocatore. Il GM può già gestire le dinastie senza assegnatario.</p>:<>
+            <select className={control+' w-full'} aria-label="Giocatore" disabled={busy} value={playerId} onChange={e=>{choose(e.target.value);setTarget('')}}>
+              <option value="">Seleziona giocatore</option>
+              {players.map(p=><option key={p.id} value={p.id}>{who(p)} · {name(p.house)||'Libero'}</option>)}
+            </select>
+            {player&&<>
+              <p className="text-xs break-all text-[#b2bccc]">Verifica ID utente · {player.id}</p>
+              {player.house?<><p>{name(player.house)}</p>
+                {linked?.pending?<p>Risolvi prima la richiesta Warp.</p>:<button className={control} disabled={busy} onClick={()=>{
+                  if(window.confirm('Revocare a '+who(player)+' il comando di '+name(player.house)+'? La dinastia resterà al GM. Il giocatore potrà registrare una nuova dinastia.'))fetchBoard('unlink')
+                }}>Revoca comando</button>}
+              </>:<>
+                <select aria-label="Dinastia da assegnare" className={control+' w-full'} disabled={busy} value={target} onChange={e=>setTarget(e.target.value)}>
+                  <option value="">{free.length?'Scegli dinastia libera':'Nessuna dinastia disponibile'}</option>
+                  {free.map(f=><option key={f.house} value={f.house}>{name(f.house)}</option>)}
+                </select>
+                <p className="text-xs text-[#b2bccc]">L’assegnazione consente di impartire ordini e modificare le schede della dinastia.</p>
+                <button className={primary} disabled={busy||!target} onClick={()=>{
+                  if(window.confirm('Affidare '+name(target)+' a '+who(player)+'?'))fetchBoard('link')
+                }}>Assegna comando</button>
+              </>}
+            </>}
+          </>}
+        </div>
+      </div>
+      <details className={panel}><summary className="cursor-pointer text-[#e6c987]">Ultimi 20 cambi di comando dalla plancia</summary>
+        {!board.history.length&&<p>Nessun cambio registrato.</p>}
+        {board.history.map(h=><p key={h.seq}>{new Date(h.stamp).toLocaleString('it-IT')} · {h.operation==='link'?'Assegnazione':'Revoca'} · {h.house_name} · {h.player.slice(-8)} · GM {h.actor.slice(-8)}</p>)}
+      </details>
+    </>}
+  </section>;
+}
+
 function Strategy({data,session,go}){
   const gm=session.role==='admin';
   const [picked,pick]=useState(session.dynastyId||'');
@@ -1974,7 +2120,7 @@ function plotSector(nodes, width, height, zoom, pan, selectedId) {
   return {points,labels,scale,cx,cy,origin:[px(50),py(50)]};
 }
 
-function SectorChart({nodes,selected,select,controller,tier}){
+function SectorChart({nodes,selected,select,controller,tier,fleets=[]}){
   const [zoom,setZoom]=useState(1);
   const [pan,setPan]=useState({x:0,y:0});
   const [size,setSize]=useState({width:760,height:480});
@@ -2057,6 +2203,7 @@ function SectorChart({nodes,selected,select,controller,tier}){
       {[...points].sort((a,b)=>Number(a.id===selected?.id)-Number(b.id===selected?.id)).map(p=>{
         const active=p.id===selected?.id, label=labels.get(p.id);
         const ctrl=controller(p);
+        const count=fleets.filter(f=>f.location===p.id).length;
         return <g key={p.id} role="button" aria-label={p.name} aria-pressed={active} tabIndex={0} className="cursor-pointer"
           onClick={()=>select(p.id)} onKeyDown={e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();focus(nodes.find(n=>n.id===p.id))}}}>
           <title>{p.name} · {ctrl.label}</title>
@@ -2065,6 +2212,10 @@ function SectorChart({nodes,selected,select,controller,tier}){
             <circle r="21" fill="#0c121c" stroke={active?'#ffdb8d':'#637283'} strokeWidth={active?2:1}/>
             {active&&<circle r="24" fill="none" stroke="#ffdb8d" strokeDasharray="9 3"/>}
             <g transform="scale(1.43)"><MapNodeIconSVG category={p.nodeCategory} color={ctrl.color==='#9CA3AF'?'#c6d4df':ctrl.color} isPreview/></g>
+            {count>0&&<g transform="translate(17,-16)" aria-label={count+' flotte'}>
+              <circle r="10" fill="#92dcd7" stroke="#101720" strokeWidth="1.5"/>
+              <text fontSize="12" fontWeight="bold" textAnchor="middle" y="4" fill="#101720">{count}</text>
+            </g>}
           </g>
           {label&&<g transform={`translate(${label.x},${label.y})`}>
             <rect x={-label.w/2} y="-11" width={label.w} height="22" rx="4" fill="#0b1019" fillOpacity=".95" stroke={active?'#bf9753':'#344153'}/>
@@ -2089,18 +2240,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
   const selectedNode=nodes.find(n=>n.id===selectedNodeId)||nodes[0];
   const nodeBattles = data.battles.filter((b) => b.nodeId === selectedNode?.id);
 
-  const getNodeController = (node) => {
-    const subUnits = node.subUnits || [];
-    if (!subUnits.length) return { label: 'Neutrale', color: '#9CA3AF', contested: false };
-    const unique = Array.from(new Set(subUnits.map((su) => su.controllerId || 'neutral')));
-    if (unique.length === 1 && unique[0] === 'neutral') return { label: 'Neutrale', color: '#9CA3AF', contested: false };
-    if (unique.length === 1 && unique[0] !== 'neutral') {
-      const dyn = data.dynasties.find((d) => d.id === unique[0]);
-      return { label: dyn?.name || 'Controllato', color: dyn?.color || '#C5A059', contested: false };
-    }
-    return { label: 'Conteso', color: '#DC2626', contested: true };
-  };
-
+  const getNodeController = node=>describeControl(data,node);
   const handleExpandMap = () => {
     const nextTier = (data.mapTier || 1) + 1;
     const pool = [
@@ -2186,7 +2326,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.4.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.5.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
