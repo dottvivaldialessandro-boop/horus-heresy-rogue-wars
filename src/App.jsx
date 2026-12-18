@@ -1365,6 +1365,7 @@ export default function App() {
   }, [snapshots]);
 
   const [activeTab, setActiveTab] = useState('map');
+  useEffect(()=>{if(!isLoggedIn&&activeTab==='strategy')setActiveTab('map')},[isLoggedIn,activeTab]);
   const [selectedNodeId, setSelectedNodeId] = useState(() => data.nodes[0]?.id || '');
   const [selectedDynastyId, setSelectedDynastyId] = useState(() => data.dynasties[0]?.id || '');
   const [selectedBattleId, setSelectedBattleId] = useState(() => data.battles[0]?.id || '');
@@ -1481,7 +1482,8 @@ export default function App() {
     { id: 'battles', label: 'Battaglie', fullLabel: 'Cronache & Battaglie', icon: Swords },
     { id: 'characters', label: 'OdB', fullLabel: 'Personaggi & Unità', icon: Users },
     { id: 'timeline', label: 'Cronologia', fullLabel: 'Cronologia', icon: Clock },
-    { id: 'vox', label: 'Vox', fullLabel: 'Dispacci Vox', icon: Radio }
+    { id: 'vox', label: 'Vox', fullLabel: 'Dispacci Vox', icon: Radio },
+    ...(isLoggedIn?[{id:'strategy',label:'Strategia',fullLabel:'Strategia',icon:Shield}]:[])
   ];
 
   return (
@@ -1585,6 +1587,7 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+        {activeTab==='strategy'&&isLoggedIn&&<Strategy key={session.userId||role} data={data} session={session} go={nodeId=>{setSelectedNodeId(nodeId);setActiveTab('map')}}/>}
         {activeTab === 'map' && (
           <StarMapSection
             data={data}
@@ -1816,6 +1819,131 @@ function MapNodeIconSVG({ category, color, isPreview = false }) {
       {!['space_hulk_minor', 'space_hulk_major', 'space_hulk_colossal', 'forge_world', 'fortress_asteroid', 'quarantine_station', 'warp_anomaly', 'astropathic_relay'].includes(category) && (<><circle cx="0" cy="0" r="7.5" fill="#12151B" /><ellipse cx="0" cy="0" rx="10" ry="3.2" opacity="0.65" /></>)}
     </g>
   );
+}
+
+function Strategy({data,session,go}){
+  const gm=session.role==='admin';
+  const [picked,pick]=useState(session.dynastyId||'');
+  const [dest,choose]=useState('');
+  const [result,setResult]=useState(null);
+  const [busy,wait]=useState(false);
+  const [message,report]=useState('');
+  const [filter,setFilter]=useState('all');
+  const request=useRef(0);
+  const houses=data.dynasties;
+  const nodes=useMemo(()=>normalizeRoutes(data.nodes),[data.nodes]);
+  const house=houses.find(h=>h.id===picked)||houses[0];
+  const id=house?.id;
+  const name=k=>k==='neutral'?'Neutrale':houses.find(h=>h.id===k)?.name||k||'—';
+  const place=k=>nodes.find(n=>n.id===k)?.name||k||'—';
+  const fleet=result?.fleets.find(f=>f.house===id);
+  const from=nodes.find(n=>n.id===fleet?.location);
+  const direct=from?.connections.includes(dest);
+  const mode=!from?'base':direct?'move':'request';
+  async function send(cmd='read',target=null,prior=null){
+    if(!supabase)return;
+    const seq=++request.current;
+    wait(true);report('');
+    try{
+      const {data:reply,error}=await supabase.rpc('rw_strategy',{
+        cmd,d:id||null,dest:target,ver:fleet?.token||null,rev:data.revision,prior
+      });
+      if(seq!==request.current)return;
+      if(error)throw error;
+      setResult(old=>({...reply,more:reply.events.length>50,events:[...(prior?old.events:[]),...reply.events.slice(0,50)]}));
+      if(cmd!=='read'){choose('');report(reply.events[0]?.kind||'Ordine registrato')}
+    }catch(err){
+      if(seq===request.current){
+        setResult(null);
+        report(err.code==='PGRST202'?'Modulo strategico assente. Verifica la migrazione SQL 1.4.0.':err.message||'Errore di rete. Aggiorna prima di riprovare.');
+      }
+    }finally{if(seq===request.current)wait(false)}
+  }
+  useEffect(()=>{
+    setResult(null);choose('');send();
+    return ()=>{request.current++};
+  },[data.revision,session.userId]);
+  const owned=nodes.filter(n=>n.subUnits?.some(u=>u.controllerId===id));
+  const full=owned.filter(n=>n.subUnits.every(u=>u.controllerId===id));
+  const border=nodes.filter(n=>!owned.includes(n)&&owned.some(o=>o.connections.includes(n.id)));
+  const contacts=[...new Set([...owned,...border].flatMap(n=>(n.subUnits||[]).map(u=>u.controllerId)).filter(k=>k&&k!==id&&k!=='neutral'))];
+  const active=data.characters.filter(c=>c.dynastyId===id&&c.status==='Attivo');
+  const events=(result?.events||[]).filter(e=>filter==='all'||(filter==='land'?!e.house:[e.house,e.old_house,e.new_house].includes(id)));
+  const card='min-w-0 bg-[#161920] rounded-lg border border-[#C5A059]/30 p-4 space-y-3 break-words';
+  const field='min-w-0 max-w-full bg-[#0f1218] border border-[#c5a059]/40 rounded p-2 text-sm text-[#eee1cb]';
+  const action='px-3 py-2 rounded bg-[#C5A059] text-[#101318] font-semibold disabled:opacity-50';
+  const title='font-imperial text-lg text-[#e6c987]';
+  const jump=n=><button key={n.id} onClick={()=>go(n.id)} className="text-left text-[#ebcf94] underline underline-offset-4">{n.name}</button>;
+  const selectHouse=k=>{pick(k);choose('');report('')};
+  return <section className="space-y-4 text-sm">
+    <div className="flex items-center flex-wrap gap-3">
+      <h2 className={title}>Intelligence dinastica</h2>
+      <select aria-label="Dinastia osservata" disabled={busy} className={field+' flex-1'} value={id||''} onChange={e=>selectHouse(e.target.value)}>
+        {houses.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}
+      </select>
+      {supabase&&<button className={field} disabled={busy} onClick={()=>send()}>{busy?'Sincronizzazione…':'Aggiorna ordini e registro'}</button>}
+    </div>
+    {!supabase&&<p>Modalità locale. Ordini e registro richiedono Supabase.</p>}
+    {message&&<p role="status" className={field}>{message}</p>}
+    {gm&&result?.fleets.some(f=>f.pending)&&<div className={card}>
+      <h3 className={title}>Salti Warp in attesa</h3>
+      {result.fleets.filter(f=>f.pending).map(f=><button key={f.house} disabled={busy} className="block text-left underline" onClick={()=>selectHouse(f.house)}>{name(f.house)} · {place(f.location)} → {place(f.pending)}</button>)}
+    </div>}
+    {!house?<p>Nessuna dinastia registrata.</p>:<>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[['Nodi controllati',full.length],['Nodi contesi con presenza',owned.length-full.length],['Personaggi attivi',active.filter(c=>c.kind!=='unit').length],['Unità attive',active.filter(c=>c.kind==='unit').length]].map(([label,count])=>
+          <div className={card} key={label}><div className="text-2xl font-imperial text-[#efcf8c]">{count}</div><div>{label}</div></div>)}
+      </div>
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className={card}>
+          <h3 className={title}>Presidi e confini</h3>
+          {owned.map(n=><div key={n.id}>{jump(n)} · {n.subUnits.filter(u=>u.controllerId===id).length}/{n.subUnits.length} settori</div>)}
+          {!owned.length&&<p>Nessun settore controllato.</p>}
+          <h4 className="text-[#aaaeb9]">Nodi confinanti</h4>
+          <div className="flex flex-wrap gap-3">{border.length?border.map(jump):'Nessuno'}</div>
+          <h4 className="text-[#aaaeb9]">Altre dinastie nei nodi condivisi o confinanti</h4>
+          <p>{contacts.map(name).join(' · ')||'Nessuna'}</p>
+        </div>
+        <div className={card}>
+          <h3 className={title}>Ordini alla flotta</h3>
+          {!fleet?<p>{busy?'Lettura in corso…':!gm&&session.dynastyId!==id?'Ordini riservati alla dinastia e al GM.':'Posizione non disponibile.'}</p>:<>
+            <p>Posizione attuale · {from?jump(from):'Base da assegnare'}</p>
+            {fleet.pending?<div className="space-y-3">
+              <p>Salto Warp in attesa verso {place(fleet.pending)}</p>
+              <div className="flex gap-2 flex-wrap">
+                {(gm?[['approve','Approva salto'],['reject','Respingi salto']]:[['cancel','Ritira richiesta']]).map(([cmd,label])=>
+                  <button key={cmd} disabled={busy} className={cmd==='approve'?action:field} onClick={()=>send(cmd,fleet.pending)}>{label}</button>)}
+              </div>
+            </div>:(!from&&!gm)?<p>Chiedi al GM di assegnare una base.</p>:<>
+              <select aria-label="Destinazione" value={dest} className={field+' w-full'} disabled={busy} onChange={e=>choose(e.target.value)}>
+                <option value="">Scegli una destinazione</option>
+                {nodes.filter(n=>n.id!==from?.id).map(n=><option key={n.id} value={n.id}>{!from?'Base':from.connections.includes(n.id)?'Diretta':'Warp'} · {n.name}</option>)}
+              </select>
+              {dest&&<button disabled={busy} className={action} onClick={()=>send(mode,dest)}>{mode==='base'?'Assegna base':direct?'Muovi flotta':'Richiedi salto Warp'}</button>}
+            </>}
+            <p className="text-xs text-[#b8bec9]">Una rotta diretta per ordine. Il salto Warp richiede l’approvazione del GM. Il movimento lascia invariati i presidi e le regole di battaglia.</p>
+          </>}
+        </div>
+      </div>
+    </>}
+    <div className={card}>
+      <div className="flex flex-wrap justify-between gap-2">
+        <h3 className={title}>Registro territoriale</h3>
+        <select className={field} aria-label="Filtra registro" value={filter} onChange={e=>setFilter(e.target.value)}>
+          <option value="all">Tutte le voci visibili</option><option value="land">Solo territori</option><option value="house">Dinastia selezionata</option>
+        </select>
+      </div>
+      {result&&!events.length&&<p>Nessuna voce corrispondente tra quelle caricate.</p>}
+      {events.map(e=><article key={e.seq} className="grid sm:grid-cols-[10rem_1fr] gap-1 py-2 border-t border-[#c5a059]/20">
+        <time className="text-xs text-[#aeb6c4]">{new Date(e.stamp).toLocaleString('it-IT')}</time>
+        <div><strong className="text-[#e6c987]">{e.kind}</strong> · {e.house?name(e.house):[e.place,e.sector].filter(Boolean).join(' · ')}
+          <div>{e.house?[place(e.origin),place(e.destination)].join(' → '):[e.old_house,e.new_house].filter(Boolean).map(name).join(' → ')}</div>
+        </div>
+      </article>)}
+      {result?.more&&<button className={field} disabled={busy} onClick={()=>send('read',null,result.events.at(-1).seq)}>Carica voci precedenti</button>}
+      <p className="text-xs text-[#aeb6c4]">Lo storico parte dall’attivazione del registro. Posizioni e ordini sono conservati su Supabase separatamente dal backup JSON.</p>
+    </div>
+  </section>;
 }
 
 function plotSector(nodes, width, height, zoom, pan, selectedId) {
@@ -2058,7 +2186,7 @@ function StarMapSection({ data, setData, role, selectedNodeId, setSelectedNodeId
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.3.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.4.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
