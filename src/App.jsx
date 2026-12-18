@@ -1447,7 +1447,7 @@ function Revision163({battle,people,setData}){
  }
  async function generate(){
   wait(true);tell('Archivista al lavoro…');
-  const r=await callArchivistAI('battle_chronicle','Rielabora la cronaca in 200–450 parole, senza alterare avvenimenti o attribuire azioni ai presenti per il solo fatto che compaiono nell’elenco.',{
+  const r=await callArchivistAI('battle_chronicle','Rielabora la cronaca in 200–450 parole, trattando A e B come avversari e omettendo attribuzioni contraddittorie, senza alterare avvenimenti o attribuire azioni ai presenti per il solo fatto che compaiono nell’elenco.',{
    titolo:battle.title,data:battle.date,esito:battle.outcome,A:battle.belligerentA,B:battle.belligerentB,
    cronaca:(battle.summary||'').slice(0,4800),appunti:notes.slice(0,5200),presenti:people.map(c=>c.name).join(', ').slice(0,1600)
   });
@@ -1671,7 +1671,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.7.0 · {state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 1.7.1 · {state}
         {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
       </div>
@@ -2144,6 +2144,62 @@ function Manual170({data,positions,send,name}){
  <div className="grid gap-2 sm:grid-cols-3">{field('Nodo',site,locate,data.nodes)}{field('Comandante A',a,setA,data.dynasties)}{field('Comandante B',b,setB,data.dynasties)}</div>
  {a===b?<p>Seleziona due dinastie diverse.</p>:<Encounter160 key={JSON.stringify([a,b,site])} c={{site,a,b,manual:true,fa:there(a),fb:there(b)}} node={data.nodes.find(n=>n.id===site)} send={send} name={name}/>}</details>
 }
+function House171({data,id}){
+ const d=data.dynasties.find(x=>x.id===id);
+ return <span className="flex items-center gap-2 min-w-0 py-1">
+ {d?.bannerUrl?<img alt="" className="w-9 h-10 object-contain shrink-0" src={d.bannerUrl}/>:<HeraldryEmblemSVG emblemId={d?.emblemId} color={d?.color} className="w-8 h-8 shrink-0"/>}
+ <strong className="break-words min-w-0">{d?.name||id}</strong></span>
+}
+function Sides171({data,a,b,code,plan,award}){
+ return <div className="grid sm:grid-cols-2 gap-3">{[a,b].map((ids,i)=>{
+ const side=i?'B':'A',won=code?.endsWith('_'+side.toLowerCase());
+ return <section key={side} className={'min-w-0 rounded border p-3 '+(i?'bg-[#24191e] border-[#9b5356]':'bg-[#102127] border-[#397d85]')}>
+ <h4 className={i?'text-rose-200':'text-cyan-200'}>{side} · {i?'Difesa':'Attacco'} {code&&<b className={won?'text-emerald-300':'text-gray-300'}> · {code==='draw'?'Pareggio':won?'Vittoria':'Sconfitta'}</b>}</h4>
+ {ids.map(id=>{
+ const m=plan?.team?.roster?.find(x=>x.house===id);
+ return <div key={id} className="border-t border-white/10 mt-2 text-sm"><House171 data={data} id={id}/>
+ {(m?.pts||(!plan?.team&&plan?.points))&&<span>{m?.pts||plan.points} pt</span>}
+ {m?.goal&&<p>{m.goal}</p>}{id===award&&<strong className="block text-[#efd49a]">◆ Beneficiario del settore</strong>}</div>
+ })}</section>})}</div>
+}
+function Archive171({battle,data,admin}){
+ const [check,set]=useState(null),[why,write]=useState(''),[busy,wait]=useState(false);
+ const r=battle.resolution, house=id=>data.dynasties.find(d=>d.id===id)?.name||id,node=id=>data.nodes.find(n=>n.id===id);
+ const verdict=Array.isArray(r?.scores)&&r.scores.length===4?verdict160(r.scores):null;
+ async function run(op){
+  if(op==='apply'&&!window.confirm('Annullare «'+battle.title+'» e applicare i ripristini elencati?'))return;
+  wait(true);
+  try{
+   const {data:v,error}=await supabase.rpc('rw_void171',{op,bid:battle.id,reason:why,guard:check?.guard||''});
+   if(error)throw error;
+   if(op==='apply'&&v.ok){window.location.reload();return}
+   set(v);
+  }catch(err){set({message:err.message||'Verifica non disponibile'})}finally{wait(false)}
+ }
+ return <div className="space-y-3 my-4 text-sm">
+ {verdict&&<h4 className={heading160}>{verdict.text}</h4>}
+ {Array.isArray(r?.sideA)&&Array.isArray(r?.sideB)&&<Sides171 data={data} a={r.sideA} b={r.sideB} code={r.outcomeKey} plan={r.plan} award={r.outcomeKey?.endsWith('_a')?r.beneficiary:null}/>}
+ {Object.entries(r?.retreats||{}).map(([id,to])=><p key={id}>Ritirata · {house(id)} → {node(to)?.name||to}</p>)}
+ {admin&&battle.id.startsWith('eng-')&&<details className="border border-red-300/30 p-3 rounded">
+ <summary className="cursor-pointer text-rose-200">Annullamento amministrativo</summary>
+ <fieldset disabled={busy} className="space-y-2 mt-3 min-w-0">
+ <button className={btn160} onClick={()=>run('preview')}>Verifica conseguenze</button>
+ {check?.message&&<p role="alert">{check.message}</p>}
+ {check?.ok&&<>
+ <p>La cronaca uscirà dall’archivio pubblico e l’ingaggio sarà annullato. Il GM conserverà una copia dell’intera campagna e la motivazione nel registro.</p>
+ {check.fleets.map(f=><p key={f.house}>{house(f.house)} → {node(f.location)?.name||f.location}{f.pending?' · ripristino richiesta Warp verso '+(node(f.pending)?.name||f.pending):''}</p>)}
+ {Object.entries(check.nodes).flatMap(([site,units])=>units.filter(u=>node(site)?.subUnits?.find(x=>x.id===u.id)?.controllerId!==u.controllerId).map(u=><p key={site+u.id}>{node(site)?.name} · {u.name} → {u.npc||['neutral-garrison','cordon-gholem'].includes(u.controllerId)?'NPC':house(u.controllerId)||'Neutrale'}</p>))}
+ <input value={why} onChange={ev=>write(ev.target.value)} className={field160} placeholder="Motivazione obbligatoria" maxLength={1000}/>
+ <button className={btn160} disabled={!why.trim()} onClick={()=>run('apply')}>Annulla battaglia convalidata</button></>}
+ </fieldset></details>}
+ </div>
+}
+function conflict171(text,a,b){
+ const aliases=names=>names.map(n=>String(n||"").toLowerCase().split(/\s+/).pop()).filter(n=>n.length>=4);
+ const left=aliases(a),right=aliases(b);
+ return text.toLowerCase().split(/[.\n!?]/).some(line=>/coordinat|alleat|insieme|congiunt|coalizione|al fianco/.test(line)&&left.some(x=>line.includes(x))&&right.some(x=>line.includes(x)));
+}
+
 function Team170({e,data,send,positions,name,gm,mine,dirty}){
  const team=e.plan.team,ref={id:e.id,version:e.version};
  const [rows,set]=useState(team?.roster||[e.a,e.b].map((house,i)=>({house,side:i?'B':'A',pts:e.plan.points,goal:''})));
@@ -2153,17 +2209,17 @@ function Team170({e,data,send,positions,name,gm,mine,dirty}){
  const unequal=total('A')!==total('B');
  const change=(house,patch)=>set(rows.map(m=>m.house===house?{...m,...patch}:m));
  const member=team?.roster.find(r=>r.house===mine);
- const editable=e.phase==='open'&&!e.report;
+ const editable=e.phase==='open'&&(!e.report||e.report.reopened);
  const ready=team?.roster.every(r=>r.state==='accepted');
  return <>
  {team&&<div className="space-y-2 bg-[#0c1118] p-3 rounded">
  <h4 className={heading160}>{team.roster.length>2?'Megabattle':'Scontro concordato'} · {ready?'Pronto':'Inviti da risolvere'}</h4>
  {team.date&&<p>Data proposta · {team.date.split('-').reverse().join('/')}</p>}
  {team.objective&&<p>{team.objective}</p>}
- <div className="grid sm:grid-cols-2 gap-3">{['A','B'].map(side=><div key={side} className="min-w-0">
+ <div className="grid sm:grid-cols-2 gap-3">{['A','B'].map(side=><div key={side} className={"min-w-0 p-3 rounded border "+(side==="A"?"bg-[#102127] border-[#397d85]":"bg-[#24191e] border-[#9b5356]")}>
  <strong className="text-[#efd49a]">{side} · {side==='A'?team.aPoints:team.bPoints} pt</strong>
  {team.roster.filter(m=>m.side===side).map(m=><div key={m.house} className="border-t border-gray-700 py-2">
- <p>{name(m.house)} · {m.pts} pt</p>
+ <House171 data={data} id={m.house}/><p>{m.pts} pt {e.sector&&team.beneficiary===m.house&&<b className="text-[#efd49a]"> · ◆ Beneficiario designato</b>}</p>
  <p className={m.state==='accepted'?'text-teal-200 text-xs':'text-amber-300 text-xs'}>{[e.a,e.b].includes(m.house)?'Comandante':({pending:'Invito inviato',accepted:'Confermato',declined:'Rinuncia'})[m.state]}{m.reason?' · '+m.reason:''}</p>
  {m.goal&&<p className="text-xs">{m.goal}</p>}</div>)}</div>)}</div>
  {e.sector&&<p>In caso di vittoria di A il settore spetta a {name(team.beneficiary)}.</p>}
@@ -2174,13 +2230,13 @@ function Team170({e,data,send,positions,name,gm,mine,dirty}){
  </div>}
  {gm&&editable&&<details className="space-y-3 rounded border border-[#c5a059]/40 p-3">
  <summary className="text-[#efd49a] cursor-pointer">Organizza Megabattle · data, alleati e punti</summary>
- <p className="text-xs">Salva prima la missione. La composizione blocca il piano tattico. Puoi cambiare gli schieramenti fino al primo rapporto. Ogni modifica richiede nuove accettazioni degli alleati con giocatore. Il GM rappresenta le casate libere.</p>
+ <p className="text-xs">Salva prima la missione. La composizione blocca il piano tattico. Dopo l’invio del rapporto usa Riapri coalizioni in Gestione GM. Ogni modifica richiede nuove accettazioni degli alleati con giocatore. Il GM rappresenta le casate libere.</p>
  <label className="block">Data proposta<input type="date" className={field160} value={date} onChange={ev=>schedule(ev.target.value)}/></label>
  <input className={field160} value={objective} placeholder="Obiettivo comune e accordi" maxLength={550} onChange={ev=>write(ev.target.value)}/>
- <div className="grid md:grid-cols-2 gap-3">{['A','B'].map(side=><div className="min-w-0 space-y-2" key={side}>
+ <div className="grid md:grid-cols-2 gap-3">{['A','B'].map(side=><div className={"min-w-0 space-y-2 rounded p-2 border "+(side==="A"?"bg-[#102127] border-[#397d85]":"bg-[#24191e] border-[#9b5356]")} key={side}>
  <h4 className={heading160}>{side} · {total(side)} pt</h4>
  {rows.filter(r=>r.side===side).map(m=><div key={m.house} className="bg-[#0d1219] rounded p-2">
- <p>{name(m.house)} · {positions.find(f=>f.house===m.house)?.location===e.site?'Flotta presente':'Senza flotta sul nodo'}</p>
+ <House171 data={data} id={m.house}/><p>{positions.find(f=>f.house===m.house)?.location===e.site?'Flotta presente':'Senza flotta sul nodo'}</p>
  <label>Punti<input className={field160} inputMode="numeric" maxLength={6} value={m.pts} onChange={ev=>change(m.house,{pts:ev.target.value.replace(/\D/g,'')})}/></label>
  <input className={field160} value={m.goal} placeholder="Obiettivo individuale" maxLength={350} onChange={ev=>change(m.house,{goal:ev.target.value})}/>
  {![e.a,e.b].includes(m.house)&&<button className={btn160} onClick={()=>{set(rows.filter(x=>x.house!==m.house));if(beneficiary===m.house)award(e.a)}}>Rimuovi alleato</button>}
@@ -2194,19 +2250,29 @@ function Team170({e,data,send,positions,name,gm,mine,dirty}){
  </details>}
  </>
 }
-function Decision170({e,node,data,name,positions,losers,result,target,send}){
+function Decision170({sideA,sideB,e,node,data,name,positions,losers,result,target,send}){
  const [routes,set]=useState({}),[waiver,explain]=useState('');
  const present=positions.filter(f=>f.location===e.site&&losers.includes(f.house));
  const adjacent=data.nodes.filter(n=>n.id!==e.site&&(n.connections?.includes(e.site)||node?.connections?.includes(n.id)));
  const required=result?.code.startsWith('decisive')&&present.some(f=>!routes[f.house]);
  const beneficiary=e.plan.team?.beneficiary||e.a;
+ const gains=target&&result?.code.endsWith('_a');
+ const lines=present.map(f=>{
+  const dest=adjacent.find(x=>x.id===routes[f.house]);
+  const npc=dest?.subUnits?.filter(u=>['neutral-garrison','cordon-gholem'].includes(u.controllerId)||(u.controllerId==='neutral'&&u.npc))||[];
+  return name(f.house)+' · '+node?.name+(dest?' → '+dest.name+(f.pending?' · ordine Warp annullato':'')+(npc.length?' · presidi NPC sulla rotta di arrivo · '+npc.map(u=>u.name).join(', '):''):' · resta sul nodo');
+ });
+ const summary=[result?.text,'A · '+sideA.map(name).join(' + '),'B · '+sideB.map(name).join(' + '),gains?target+' → '+name(beneficiary):'Controllo invariato',...lines,required?'Deroga · '+waiver:''].join('\n');
  return <div className="space-y-2">
+ <h4 className={heading160}>Esito e conseguenze · {result?.text}</h4>
+ <Sides171 a={sideA} b={sideB} plan={e.plan} data={data} code={result?.code} award={gains?beneficiary:null}/>
  <p>{target&&result?.code.endsWith('_a')?'Trasferimento a '+name(beneficiary)+' · '+target:'Controllo del settore invariato'}</p>
  {present.length>0&&<p className="text-xs">Ritirata obbligatoria dopo una sconfitta decisiva, facoltativa dopo una marginale. La ritirata annulla eventuali richieste Warp e conquista gli NPC all’arrivo.</p>}
  {present.map(f=><label key={f.house} className="block">{name(f.house)}{f.pending?' · Salto pendente':''}
  <select className={field160} value={routes[f.house]||''} onChange={ev=>set({...routes,[f.house]:ev.target.value})}><option value="">Rimane sul nodo</option>{adjacent.map(n=><option key={n.id} value={n.id}>Ripiega su {n.name}</option>)}</select></label>)}
  {required&&<label className="block">Deroga GM per le flotte che restano<input className={field160} placeholder="Motivazione obbligatoria" maxLength={400} value={waiver} onChange={ev=>explain(ev.target.value)}/></label>}
- <button className={gold160} disabled={required&&!waiver.trim()} onClick={()=>{if(window.confirm('Convalidare risultato, movimenti e controllo del settore?'))send('confirm',{id:e.id,version:e.version,retreats:routes,waiver:required?waiver:'',tokens:Object.fromEntries(present.map(f=>[f.house,f.token]))})}}>Convalida e pubblica</button>
+ {lines.map((l,i)=><p key={i} className="p-2 text-xs bg-black/30 text-[#efd49a]">{l}</p>)}
+ <button className={gold160} disabled={required&&!waiver.trim()} onClick={()=>{if(window.confirm(summary+'\n\nConvalidare e pubblicare?'))send('confirm',{id:e.id,version:e.version,retreats:routes,waiver:required?waiver:'',tokens:Object.fromEntries(present.map(f=>[f.house,f.token]))})}}>Convalida e pubblica</button>
  </div>
 }
 
@@ -2299,7 +2365,7 @@ function Case160({e,data,node,gm,name,send,user,positions,mine}){
  const allowedIds=new Set(data.characters.filter(c=>c.status==='Attivo'&&[...sideA,...sideB].includes(c.dynastyId)).map(c=>c.id));
  const [reason,why]=useState(''),[roster,mark]=useState(old.characters||[]);
  const characters=useMemo(()=>locked?roster:roster.filter(id=>allowedIds.has(id)),[locked,roster,data.characters,e.a,e.b,team]);
- const [omitted]=useState(()=>locked?0:roster.length-characters.length);
+ const omitted=locked?0:roster.length-characters.length;
  const [thinking,think]=useState(false),[error,tell]=useState('');
  useEffect(()=>set(e.plan),[e.version]);
  useEffect(()=>{
@@ -2313,17 +2379,19 @@ function Case160({e,data,node,gm,name,send,user,positions,mine}){
  const dirty=JSON.stringify(e.plan)!==JSON.stringify(plan), ref={id:e.id,version:e.version};
  const target=node?.subUnits?.find(x=>x.id===e.sector)?.name||e.sector;
  const result=verdict160(s);
+ const conflict=conflict171(notes+'\n'+story,sideA.map(name),sideB.map(name));
  async function narrate(){
+  if(conflict&&!window.confirm('Gli appunti potrebbero indicare come alleate due dinastie avversarie. Hai verificato gli schieramenti?'))return;
   if(story&& !window.confirm('Sostituire la bozza della cronaca?'))return;
   think(true);tell('');
-  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:sideA.map(name).join(' + '),B:sideB.map(name).join(' + '),esito:result?.text,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name).join(', ').slice(0,1800),appunti:notes});
-  if(r.isLiveAI)edit(r.text);else tell(r.error+' Gli appunti e la cronaca precedente restano disponibili.');
+  const r=await callArchivistAI('battle_chronicle','Scrivi una cronaca militare di massimo 450 parole in italiano per gli archivi di Rogue Wars. Trasforma gli appunti in prosa. A e B sono nemici. Usa gli schieramenti registrati per attribuire le azioni. Ometti le attribuzioni contraddittorie. Rispetta esito e nomi, senza inventare perdite o conquiste.',{title,date,nodo:node?.name,settore:target,A:sideA.map(name).join(' + '),B:sideB.map(name).join(' + '),esito:result?.text,missione:plan.mission,presenti:data.characters.filter(c=>characters.includes(c.id)).map(c=>c.name).join(', ').slice(0,1800),appunti:notes});
+  if(r.isLiveAI){edit(r.text);if(conflict171(r.text,sideA.map(name),sideB.map(name)))tell('Verifica le alleanze nella bozza prima dell’invio.')}else tell(r.error+' Gli appunti e la cronaca precedente restano disponibili.');
   think(false);
  }
  return <article className={card160}>
  <div className="text-xs text-[#8ed3c6] font-mono-imp">{locked?'IN ATTESA DEL GM':'DA GIOCARE / INSERIRE RISULTATO'} · {types160[e.kind]}</div>
  <h3 className={heading160}>{node?.name||e.site} · {target||'Nessun settore in palio'}</h3>
- <p>A · {name(e.a)}<br/>B · {name(e.b)}</p>
+ {!team&&!locked&&<Sides171 data={data} a={sideA} b={sideB} plan={plan}/>}
  <Team170 key={e.version} {...{e,data,send,positions,name,gm,mine,dirty}}/>
  {e.reason&&<p className="text-amber-200">Rettifica richiesta dal GM · {e.reason}</p>}
  <details open={!locked&&!team} className="space-y-3"><summary className="cursor-pointer text-[#efd49a]">{plan.mission} · {team?team.aPoints+' / '+team.bPoints:plan.points} pt · Piano di battaglia</summary>
@@ -2341,6 +2409,7 @@ function Case160({e,data,node,gm,name,send,user,positions,mine}){
  </fieldset>
  <fieldset disabled={locked||thinking} className="space-y-3 min-w-0">
  <label className="block">Appunti · testo o punti elenco<textarea rows={4} maxLength={6500} className={field160} value={notes} onChange={ev=>write(ev.target.value)}/></label>
+ {conflict&&<p role="alert" className="text-amber-200">Possibile incongruenza tra alleati e avversari. Verifica appunti e cronaca rispetto ai lati A e B.</p>}
  {!locked&&<button className={btn160} disabled={!notes.trim()||!result} onClick={narrate}>{thinking?<Progress163/>:'Genera cronaca con IA'}</button>}
  {error&&<p role="alert">{error}</p>}
  <label className="block">Cronaca dello scontro<textarea rows={5} className={field160} maxLength={14000} value={story} onChange={ev=>edit(ev.target.value)}/></label>
@@ -2350,9 +2419,10 @@ function Case160({e,data,node,gm,name,send,user,positions,mine}){
  </>}
  {!commander&&locked&&e.report&&<p>{result?.text} · {e.report.story||e.report.notes}</p>}
  {gm&&<div className="space-y-2 border-t border-[#c5a059]/30 pt-3">
- {locked&&<Decision170 {...{e,node,data,name,positions,result,target,send}} losers={result?.code.endsWith('_a')?sideB:result?.code.endsWith('_b')?sideA:[]}/>}
- <details><summary className="cursor-pointer">Gestione GM · rettifica o annullamento</summary>
+ {locked&&<Decision170 key={e.version} {...{sideA,sideB,e,node,data,name,positions,result,target,send}} losers={result?.code.endsWith('_a')?sideB:result?.code.endsWith('_b')?sideA:[]}/>}
+ <details><summary className="cursor-pointer">Gestione GM · coalizioni, rettifica o annullamento</summary>
  <input className={field160} placeholder="Motivazione obbligatoria" maxLength={1000} value={reason} onChange={ev=>why(ev.target.value)}/>
+ {e.report&&!e.report.reopened&&<button className={btn160} disabled={!reason.trim()} onClick={()=>{if(window.confirm('Riaprire le coalizioni? Gli alleati con giocatore dovranno confermare di nuovo. Punteggi, appunti e cronaca rimangono in bozza.'))send('reopen',{...ref,reason})}}>Riapri coalizioni</button>}
  {locked&&<button disabled={!reason.trim()} className={btn160} onClick={()=>send('return',{...ref,reason})}>Richiedi rettifica</button>}
  <button disabled={!reason.trim()} className={btn160} onClick={()=>{if(window.confirm('Annullare definitivamente questo ingaggio?'))send('cancel',{...ref,reason})}}>Annulla ingaggio</button></details>
  </div>}</article>
@@ -2373,7 +2443,7 @@ function Engagements({data,session,done}){
     try{sessionStorage.removeItem(draftKey161(session.userId,p))}catch{}
    }
    if(cmd==='confirm'){done('eng-'+p.id);return}
-   show(next);tell(({organize:'Schieramenti salvati.',respond:'Risposta registrata.',open:'Ingaggio aperto',submit:'Rapporto inviato al GM',plan:'Piano aggiornato',return:'Rettifica richiesta',cancel:'Ingaggio annullato'})[cmd]||'');
+   show(next);tell(({reopen:'Coalizioni riaperte. Controlla inviti e presenti.',organize:'Schieramenti salvati.',respond:'Risposta registrata.',open:'Ingaggio aperto',submit:'Rapporto inviato al GM',plan:'Piano aggiornato',return:'Rettifica richiesta',cancel:'Ingaggio annullato'})[cmd]||'');
   }catch(err){if(n===seq.current)tell(err.code==='PGRST202'?'Installa la migrazione SQL 1.6.0.':err.message||'Errore di rete')}
   finally{if(n===seq.current)wait(false)}
  }
@@ -2382,7 +2452,7 @@ function Engagements({data,session,done}){
  return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className={heading160}>Ingaggi · Coronid</h2><button className={btn160} onClick={()=>send()}>Aggiorna ingaggi</button></div>
  {(busy||msg)&&<p className="sticky top-1 z-10 p-2 text-[#efd49a] bg-[#191f29]" role="status">{busy?'Sincronizzazione…':msg}</p>}
- {board&&!board.positions&&<p role="alert">Applica la migrazione 1.7.0 prima di gestire gli ingaggi.</p>}
+ {board&&!board.positions&&<p role="alert">Applica la migrazione 1.7.1 prima di gestire gli ingaggi.</p>}
  {board?.positions&&board.cases.map(e=><Case160 positions={board.positions||[]} mine={session.dynastyId} user={session.userId} key={e.id+(e.phase==='review'?e.version:JSON.stringify(e.report))} e={e} data={data} node={node(e.site)} gm={gm} name={name} send={send}/>)}
  {gm&&board?.positions&&<Manual170 data={data} positions={board.positions||[]} send={send} name={name}/>}
  <h3 className={heading160}>Contatti disponibili</h3>
@@ -2513,7 +2583,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.7.0</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 1.7.1</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -2975,7 +3045,7 @@ function StarMapSection({ mine,onEngage,data, setData, role, selectedNodeId, set
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.7.0 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 1.7.1 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -3036,7 +3106,7 @@ function StarMapSection({ mine,onEngage,data, setData, role, selectedNodeId, set
             </div>
             {role!=='guest'&&chart170&&<div className="space-y-2 rounded border border-[#c5a059]/30 p-3 text-xs">
              <h4 className="font-imperial text-[#efd49a]">Flotte sul nodo · {chart170.error?'—':stationed.length}</h4>
-             {chart170.error&&<p>Posizioni non disponibili. Verifica lo script 1.7.0.</p>}
+             {chart170.error&&<p>Posizioni non disponibili. Verifica lo script 1.7.1.</p>}
              {stationed.map(f=><div key={f.house} className="flex items-start gap-2"><svg width="15" height="18" className="shrink-0" viewBox="-7 -9 14 18"><path d="M0 -8L6 7L0 4L-6 7Z" stroke="#eee0bf" fill={f.color}/></svg><div>
               <strong>{data.dynasties.find(d=>d.id===f.house)?.name}{mine===f.house?' · La tua flotta':''}</strong>
               {f.origin&&<p className="text-gray-400">Ultima rotta da {nodes.find(n=>n.id===f.origin)?.name||f.origin}</p>}
@@ -3563,7 +3633,7 @@ function BattlesSection({ session,
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
                 )}
-                {role === 'admin' && (
+                {role === 'admin' && !battle.id.startsWith('eng-') && (
                   <button type="button" onClick={handleDeleteCurrentBattle} className="p-2 rounded bg-[#1C2028] hover:bg-[#8A1C1C]/35 border border-[#C5A059]/30 text-[#9CA3AF] hover:text-red-200" title="Elimina battaglia">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -3595,6 +3665,7 @@ function BattlesSection({ session,
               </>
             )}
 
+            {!isEditingBattle&&<Archive171 key={battle.id} battle={battle} data={data} admin={supabase&&role==='admin'}/>}
             {supabase&&role==='admin'&&!isEditingBattle&&<Revision163 key={battle.id} battle={battle} people={taggedChars} setData={setData}/>}
             {(battle.sections || []).map((s, idx) => (
               <div key={idx} className="space-y-1.5">
