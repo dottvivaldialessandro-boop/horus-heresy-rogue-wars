@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabaseUrl = import.meta.env?.VITE_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY;
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
@@ -14,15 +14,28 @@ export const supabase = isSupabaseConfigured
 // ============================================================================
 export async function getCurrentUserProfile() {
   if (!supabase) return null;
-  const { data: { session } } = await supabase.auth.getSession();
+  const { data: { session },error:authError } = await supabase.auth.getSession();
+  if(authError)throw authError;
   if (!session?.user) return null;
 
-  const { data: profile } = await supabase
+  let { data: profile, error } = await supabase
     .from('profiles')
     .select('*')
     .eq('id', session.user.id)
     .maybeSingle();
 
+  if (error) throw error;
+  if(!profile){
+    const user=session.user;
+    const created=await supabase.from('profiles').upsert({
+      id:user.id,email:user.email,role:'player',dynasty_id:null,
+      display_name:user.user_metadata?.display_name || user.email
+    },{onConflict:'id',ignoreDuplicates:true});
+    if(created.error)throw created.error;
+    const loaded=await supabase.from('profiles').select('*').eq('id',user.id).single();
+    if(loaded.error)throw loaded.error;
+    profile=loaded.data;
+  }
   return {
     userId: session.user.id,
     email: session.user.email,
@@ -41,7 +54,7 @@ export async function signInWithEmail(email, password) {
 
 export async function signOutUser() {
   if (!supabase) return;
-  await supabase.auth.signOut();
+  const {error} = await supabase.auth.signOut(); if(error) throw error;
 }
 
 // ============================================================================
@@ -68,19 +81,25 @@ export async function uploadMediaFile(file, folder = 'uploads') {
 export async function loadCampaignFromSupabase() {
   if (!supabase) return null;
 
-  const [metaRes, nodesRes, dynRes, charRes, batRes, tlRes, voxRes] = await Promise.all([
-    supabase.from('campaign_meta').select('*').eq('id', 1).maybeSingle(),
-    supabase.from('map_nodes').select('*').order('created_at', { ascending: true }),
-    supabase.from('dynasties').select('*').order('created_at', { ascending: true }),
-    supabase.from('characters').select('*').order('created_at', { ascending: true }),
-    supabase.from('battles').select('*').order('created_at', { ascending: false }),
-    supabase.from('timeline_events').select('*').order('created_at', { ascending: false }),
-    supabase.from('vox_dispatches').select('*').order('created_at', { ascending: false })
-  ]);
-
-  if (nodesRes.error) throw nodesRes.error;
-
+  const {data:raw,error}=await supabase.rpc('rw_read').abortSignal(AbortSignal.timeout(20000));
+  if(error) throw error;
+  if(!raw?.revision) throw new Error("Lettura incompleta");
+  let mine=[];
+  const auth=await supabase.auth.getSession();
+  if(auth.data.session){
+    const owned=await supabase.rpc('rw_mine').abortSignal(AbortSignal.timeout(12000));
+    if(owned.error)throw owned.error;
+    mine=owned.data||[];
+  }
+  const metaRes={data:raw.meta};
+  const nodesRes={data:raw.map_nodes};
+  const dynRes={data:raw.dynasties};
+  const charRes={data:raw.characters};
+  const batRes={data:raw.battles};
+  const tlRes={data:raw.timeline_events};
+  const voxRes={data:raw.vox_dispatches};
   return {
+    revision:raw.revision,
     schemaVersion: metaRes.data?.schema_version || 4,
     mapTier: metaRes.data?.map_tier || 1,
     nodes: (nodesRes.data || []).map((n) => ({
@@ -132,6 +151,9 @@ export async function loadCampaignFromSupabase() {
       title: b.title,
       date: b.date,
       nodeId: b.node_id,
+      mine:mine.includes(b.id),
+      subUnitName: b.sub_unit_name || "",
+      resolution: b.resolution || null,
       belligerentA: b.belligerent_a,
       belligerentB: b.belligerent_b,
       outcome: b.outcome,
@@ -163,21 +185,9 @@ export async function loadCampaignFromSupabase() {
 }
 
 // ============================================================================
-// SALVATAGGIO SINCRONIZZATO SU SUPABASE (UPSERT PER TABELLA)
-// ============================================================================
-export async function syncCampaignToSupabase(data) {
-  if (!supabase || !data) return;
-
-  await supabase.from('campaign_meta').upsert({
-    id: 1,
-    schema_version: data.schemaVersion || 4,
-    map_tier: data.mapTier || 1,
-    updated_at: new Date().toISOString()
-  });
-
-  if (data.nodes?.length) {
-    await supabase.from('map_nodes').upsert(
-      data.nodes.map((n) => ({
+function rows(data){
+  return {
+    map_nodes: data.nodes.map((n) => ({
         id: n.id,
         name: n.name,
         node_category: n.nodeCategory || 'imperial_world',
@@ -189,13 +199,8 @@ export async function syncCampaignToSupabase(data) {
         description: n.description || '',
         connections: n.connections || [],
         sub_units: n.subUnits || []
-      }))
-    );
-  }
-
-  if (data.dynasties?.length) {
-    await supabase.from('dynasties').upsert(
-      data.dynasties.map((d) => ({
+      })),
+    dynasties: data.dynasties.map((d) => ({
         id: d.id,
         name: d.name,
         primus: d.primus,
@@ -212,13 +217,8 @@ export async function syncCampaignToSupabase(data) {
         overview: d.overview || '',
         sections: d.sections || [],
         subfactions: d.subfactions || []
-      }))
-    );
-  }
-
-  if (data.characters?.length) {
-    await supabase.from('characters').upsert(
-      data.characters.map((c) => ({
+      })),
+    characters: data.characters.map((c) => ({
         id: c.id,
         kind: c.kind || 'character',
         dynasty_id: c.dynastyId || null,
@@ -230,17 +230,14 @@ export async function syncCampaignToSupabase(data) {
         bio: c.bio || '',
         honors: c.honors || [],
         evolution: c.evolution || ''
-      }))
-    );
-  }
-
-  if (data.battles?.length) {
-    await supabase.from('battles').upsert(
-      data.battles.map((b) => ({
+      })),
+    battles: data.battles.map((b) => ({
         id: b.id,
         title: b.title,
         date: b.date,
         node_id: b.nodeId || null,
+        sub_unit_name: b.subUnitName || "",
+        resolution: b.resolution || null,
         belligerent_a: b.belligerentA,
         belligerent_b: b.belligerentB,
         outcome: b.outcome,
@@ -249,13 +246,8 @@ export async function syncCampaignToSupabase(data) {
         quote: b.quote || '',
         summary: b.summary || '',
         sections: b.sections || []
-      }))
-    );
-  }
-
-  if (data.timelineEvents?.length) {
-    await supabase.from('timeline_events').upsert(
-      data.timelineEvents.map((t) => ({
+      })),
+    timeline_events: data.timelineEvents.map((t) => ({
         id: t.id,
         date: t.date,
         category: t.category,
@@ -263,13 +255,8 @@ export async function syncCampaignToSupabase(data) {
         summary: t.summary,
         related_node_id: t.relatedNodeId || null,
         author: t.author || 'Archivista'
-      }))
-    );
-  }
-
-  if (data.voxDispatches?.length) {
-    await supabase.from('vox_dispatches').upsert(
-      data.voxDispatches.map((v) => ({
+      })),
+    vox_dispatches: data.voxDispatches.map((v) => ({
         id: v.id,
         date: v.date,
         sender_name: v.senderName,
@@ -278,6 +265,26 @@ export async function syncCampaignToSupabase(data) {
         title: v.title,
         body: v.body
       }))
-    );
+  };
+}
+
+export function delta(base,next,claim=null,force=false){
+  const before=rows(base), after=rows(next), changes={}, removed={};
+  for(const [key,list] of Object.entries(after)){
+    const old=new Map(before[key].map(item=>[item.id,JSON.stringify(item)]));
+    changes[key]=list.filter(item=>{
+      const changed=old.get(item.id)!==JSON.stringify(item);
+      old.delete(item.id);
+      return changed;
+    });
+    removed[key]=[...old.keys()];
   }
+  const meta=force || base.mapTier!==next.mapTier ? {schemaVersion:next.schemaVersion,mapTier:next.mapTier}:null;
+  return {expected:base.revision,changes,removed,claim,meta};
+}
+export async function syncCampaignToSupabase(base,next,claim,force){
+  const {data,error}=await supabase.rpc('rw_commit',delta(base,next,claim,force)).abortSignal(AbortSignal.timeout(25000));
+  if(error) throw error;
+  if(!data) throw new Error('Conferma mancante');
+  return {...next,revision:data};
 }

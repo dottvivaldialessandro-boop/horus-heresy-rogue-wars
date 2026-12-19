@@ -1,0 +1,21 @@
+> horus-heresy-rogue-wars@1.2.0 test
+> node --test tests/*.test.js
+
+✔ Schema CSV e policy con tre identità (2337.577971ms)
+✔ Parser italiano, categorie ed emblemi (4.348279ms)
+✔ Mappa densamente popolata e rotte reciproche (33.395736ms)
+✔ Contatto contro NPC, scontro impossibile e Megabattle (0.797168ms)
+✔ Backup demo e mappa base (0.72355ms)
+✔ API senza token e compito non valido (0.631033ms)
+✔ Visitatore, navigazione, login locale GM, espansione, reset e riapertura (439.699298ms)
+✔ Indice compatibile con le sezioni 1.1.2 e toponimo breve (0.645444ms)
+✔ Categorie dinastiche distinte (1.319811ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2576.199153
+Chromium locale · 1366 e 390 px · 99 schede · indice, ricerca, emblema, assegnazione e ricaricamento verificati con dati locali.
