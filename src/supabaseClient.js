@@ -38,6 +38,7 @@ export async function getCurrentUserProfile() {
   }
   return {
     userId: session.user.id,
+    firstPassword: session.user.user_metadata?.rw_password_set !== true,
     email: session.user.email,
     role: profile?.role || 'player',
     dynastyId: profile?.dynasty_id || null,

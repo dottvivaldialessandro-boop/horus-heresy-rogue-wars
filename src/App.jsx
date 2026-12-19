@@ -1597,6 +1597,7 @@ function CampaignSession({resetSession}) {
     else if (entity.type === 'battle') { setSelectedBattleId(entity.id); setActiveTab('battles'); }
   };
 
+  const mustChange=Boolean(supabase && session?.role==='player' && session.firstPassword);
   const handleLogout = async () => {
     try{await signOutUser()}catch(error){showToast(error.message,'error');return}
     logout();
@@ -1678,9 +1679,10 @@ function CampaignSession({resetSession}) {
     ...(role==='admin'?[{id:'command',label:'Plancia GM',fullLabel:'Plancia GM',icon:Compass}]:[])
   ];
 
+  if(mustChange)return <main className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] grid place-items-center p-4"><div className="max-w-md"><PasswordPanel requiredChange exit={handleLogout} done={()=>{recover(false);load()}}/></div></main>;
   return (
     <div className="min-h-screen bg-[#0D0F14] text-[#E6E0D4] flex flex-col selection:bg-[#C5A059]/30">
-      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 2.0.0-rc.1 · {state}
+      <div role="status" className="bg-[#12151B] p-2 text-center text-xs text-[#E6C987]">RW 2.0.0-rc.2 · {state}
         {supabase&&isLoggedIn&&state==='Sincronizzato'&&<button className="ml-3 underline" onClick={()=>{if(window.confirm('Ricaricare la campagna? Le modifiche non salvate nei moduli andranno perse.'))window.location.reload()}}>Ricarica campagna</button>}
         {supabase&&isLoggedIn&&<Alerts163 key={session.userId} go={()=>setActiveTab('engagements')}/>}
         {state.startsWith('Errore') && <button className="ml-3 underline" onClick={load}>Riprova</button>}
@@ -1688,12 +1690,7 @@ function CampaignSession({resetSession}) {
       {(state==='Salvataggio'||state==='Caricamento'||failed||recovery) &&
         <div className="fixed inset-0 z-[100] bg-black/80 grid place-items-center">
           <div className="max-w-md p-5 space-y-4 rounded bg-[#161920]">
-            {recovery?<form className="space-y-3" onSubmit={async e=>{
-              e.preventDefault();const password=e.currentTarget.elements.password.value;
-              const {error}=await supabase.auth.updateUser({password});
-              if(error)return window.alert(error.message);
-              recover(false);load();
-            }}><h2>Nuova password</h2><input name="password" autoComplete="new-password" type="password" required minLength={8} className="text-black p-2"/><button className="block">Salva password</button></form>:
+            {recovery?<PasswordPanel cancel={()=>recover(false)} done={()=>{recover(false);load()}}/>:
             <><p>{state}</p>{failed&&<>
               <p>La modifica è solo in memoria. Salva una copia prima di ricaricare.</p>
               {!failed.conflict&&<button disabled={state==='Salvataggio'} className="block underline" onClick={retrySave}>Riprova il salvataggio</button>}
@@ -1745,7 +1742,7 @@ function CampaignSession({resetSession}) {
 
             {isLoggedIn ? (
               <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => setShowLoginModal(true)} className="px-2.5 py-1.5 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[11px] font-mono-imp text-[#E6C987] max-w-[130px] sm:max-w-[200px] truncate" title="Profilo attivo">
+                <button type="button" title="Cambia password" onClick={() => supabase?recover(true):setShowLoginModal(true)} className="px-2.5 py-1.5 rounded bg-[#1C2028] border border-[#C5A059]/40 text-[11px] font-mono-imp text-[#E6C987] max-w-[130px] sm:max-w-[200px] truncate">
                   {role === 'admin' ? 'GM Admin' : session.label}
                 </button>
                 <button type="button" onClick={handleLogout} className="p-2 rounded bg-[#1C2028] hover:bg-[#8A1C1C]/30 border border-[#C5A059]/30 text-[#9CA3AF] hover:text-[#E6E0D4]" title="Esci">
@@ -2597,7 +2594,7 @@ function CommandBoard({data,reload}){
   if(!supabase)return <p>La plancia GM richiede Supabase.</p>;
   return <section className="space-y-4 text-sm">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 2.0.0-rc.1</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
+      <div><p className="font-mono-imp text-xs text-[#cca961]">CORONID · 2.0.0-rc.2</p><h2 className="font-imperial text-2xl">Plancia GM</h2></div>
       <button className={control} disabled={busy} onClick={()=>fetchBoard()}>{busy?'Sincronizzazione…':'Aggiorna plancia'}</button>
     </div>
     {message&&<div role="status" className={control}>{message}</div>}
@@ -3141,7 +3138,7 @@ function StarMapSection({ session,onEngage,data, setData, role:actualRole, selec
         <div className="px-4 py-3 bg-[#181C24] border-b border-[#C5A059]/25 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-imperial text-sm sm:text-base text-[#E6C987] tracking-wide">CARTA ASTRO-CARTOGRAFICA — CORONID PROHIBITION ZONE</h2>
-            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 2.0.0-rc.1 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
+            <p className="font-mono-imp text-[10px] text-[#9CA3AF]">CARTA 2.0.0-rc.2 · ANELLO SETTORE {data.mapTier || 1} · {data.nodes.length} NODI RILEVATI · {data.dynasties.length} DINASTIE ATTIVE</p>
           </div>
           {role === 'admin' && (
             <div className="flex items-center gap-2">
@@ -4898,45 +4895,46 @@ function ModalWrapper({ title, onClose, children, wide = false }) {
   );
 }
 
+function PasswordPanel({requiredChange,exit,cancel,done}){
+  const [busy,wait]=useState(false),[error,tell]=useState('');
+  async function submit(e){
+    e.preventDefault();
+    const {password,repeat}=e.currentTarget.elements;
+    if(password.value!==repeat.value)return tell('Le password non coincidono.');
+    wait(true);tell('');
+    try{
+      const result=await supabase.auth.updateUser({password:password.value,data:{rw_password_set:true}});
+      if(result.error)throw result.error;
+      done();
+    }catch(err){tell(err.message);wait(false)}
+  }
+  return <form onSubmit={submit} className="space-y-4">
+    <h2 className={heading160}>{requiredChange?'Primo accesso · Sostituisci la password temporanea':'Cambia password'}</h2>
+    <p>Usa almeno 12 caratteri e una password diversa dalla precedente.</p>
+    <label className="block">Nuova password<input name="password" className={field160} type="password" autoComplete="new-password" minLength={12} required/></label>
+    <label className="block">Ripeti password<input name="repeat" className={field160} type="password" autoComplete="new-password" minLength={12} required/></label>
+    {error&&<p role="alert">{error}</p>}
+    <button disabled={busy} className={gold160}>Salva password</button>
+    <button type="button" disabled={busy} className={btn160} onClick={requiredChange?exit:cancel}>{requiredChange?'Esci':'Annulla'}</button>
+  </form>
+}
+
 function LoginModal({ data, onClose, onLogin }) {
-  const [authMode, setAuthMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
-  const [authInfo, setAuthInfo] = useState('');
   const [selectedRole, setSelectedRole] = useState('player');
   const [dynastyId, setDynastyId] = useState(data.dynasties[0]?.id || '');
 
   const handleSupabaseSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
-    setAuthInfo('');
     setAuthLoading(true);
     try {
-      if (authMode === 'reset') {
-        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-          redirectTo: window.location.origin
-        });
-        if (error) throw error;
-        setAuthInfo('Email di recupero inviata! Controlla la tua casella di posta.');
-      } else if (authMode === 'login') {
-        const profile = await signInWithEmail(email.trim(), password);
-        if(!profile)throw new Error('Profilo assente'); onLogin(profile);
-      } else {
-        const { data: signUpData, error } = await supabase.auth.signUp({ email: email.trim(), password, options:{data:{display_name:displayName.trim()}} });
-        if (error) throw error;
-        const user = signUpData?.user;
-        const activeSession = signUpData?.session;
-        if (user && activeSession) {
-          const profile=await getCurrentUserProfile();
-          if(!profile)throw new Error('Profilo assente');
-          onLogin(profile);
-        } else {
-          setAuthInfo('Registrazione inviata: conferma la tua email tramite il link ricevuto prima di accedere.');
-        }
-      }
+      const profile = await signInWithEmail(email.trim(),password);
+      if(!profile)throw new Error('Profilo assente');
+      onLogin(profile);
     } catch (err) {
       setAuthError(err.message || "Errore durante l'autenticazione.");
     } finally {
@@ -4947,29 +4945,15 @@ function LoginModal({ data, onClose, onLogin }) {
   if (isSupabaseConfigured) {
     return (
       <ModalWrapper
-        title={
-          authMode === 'login'
-            ? 'Accesso Archivio Tattico'
-            : authMode === 'signup'
-            ? 'Registrazione Nuovo Giocatore'
-            : 'Recupero Password'
-        }
-        onClose={onClose}
-      >
+        title="Accesso Archivio Tattico" onClose={onClose}>
         <form onSubmit={handleSupabaseSubmit} className="space-y-4 text-xs">
-          <div className="grid grid-cols-3 gap-1.5">
-            <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); setAuthInfo(''); }} className={`py-2 rounded border font-semibold ${authMode === 'login' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}>Accedi</button>
-            <button type="button" onClick={() => { setAuthMode('signup'); setAuthError(''); setAuthInfo(''); }} className={`py-2 rounded border font-semibold ${authMode === 'signup' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}>Registrati</button>
-            <button type="button" onClick={() => { setAuthMode('reset'); setAuthError(''); setAuthInfo(''); }} className={`py-2 rounded border font-semibold ${authMode === 'reset' ? 'bg-[#C5A059]/20 border-[#C5A059] text-[#F3DFB1]' : 'bg-[#101318] border-[#C5A059]/20 text-[#9CA3AF]'}`}>Reset Psw</button>
-          </div>
-          {authMode === 'signup' && <div><label className="block text-[#C5A059] mb-1">Nome Comandante / Giocatore</label><input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="es. Marco (Casa Voss)" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>}
+          <p>Accesso su invito. Per un account o una nuova password contatta il GM.</p>
           <div><label className="block text-[#C5A059] mb-1">Email *</label><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@esempio.it" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
-          {authMode !== 'reset' && <div><label className="block text-[#C5A059] mb-1">Password *</label><input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimo 6 caratteri" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>}
+          <div><label className="block text-[#C5A059] mb-1">Password *</label><input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" placeholder="Password" className="w-full bg-[#0F1115] border border-[#C5A059]/30 rounded px-3 py-2 text-[#E6E0D4]" /></div>
           {authError && <div className="p-2.5 rounded bg-red-950/60 border border-red-700/50 text-red-200 text-[11px]">{authError}</div>}
-          {authInfo && <div className="p-2.5 rounded bg-emerald-950/60 border border-emerald-600/50 text-emerald-200 text-[11px]">{authInfo}</div>}
           <button type="submit" disabled={authLoading} className="w-full py-2.5 rounded bg-[#C5A059] hover:bg-[#D8B467] disabled:opacity-50 text-[#0F1115] font-semibold flex items-center justify-center gap-2">
             {authLoading && <Loader2 className="w-4 h-4" />}
-            <span>{authMode === 'login' ? 'Entra nel Portale' : authMode === 'signup' ? 'Crea Account Giocatore' : 'Invia Link Recupero'}</span>
+            <span>Entra nel Portale</span>
           </button>
         </form>
       </ModalWrapper>
